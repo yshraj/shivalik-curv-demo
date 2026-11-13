@@ -1,0 +1,26 @@
+{
+ "atrium": {
+  "min_clearance_m": 3.28,
+  "level": 32,
+  "vertex": [
+   6.9,
+   5.1
+  ]
+ },
+ "core_N": {
+  "min_clearance_m": 0.81,
+  "level": 32,
+  "vertex": [
+   8.0,
+   8.4
+  ]
+ },
+ "core_S": {
+  "min_clearance_m": 4.13,
+  "level": 0,
+  "vertex": [
+   8.0,
+   -8.4
+  ]
+ }
+}

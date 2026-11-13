@@ -1,0 +1,369 @@
+{
+ "_doc": "v3 params. v2 geometry retained unchanged; the facade is re-derived from 03_facade_structure/curv_facade_worms_eye_012.jpg, which is the only close elevation we have. That image overturns two v2 assumptions: the exoskeleton members are far deeper than estimated and there ARE secondary mullions inside every bay. It also shows the curved west spine glazed continuously, with no frame crossing it. conf tags: verified/measured/fit/estimate/provisional.",
+ "units": "metres",
+ "axes": {
+  "up": "Z in Blender (glTF export is Y-up)",
+  "plan_x": "East (chord/drop-off side)",
+  "plan_y": "North"
+ },
+ "levels": {
+  "above_ground_floors": {
+   "value": 32,
+   "note": "slabs 0..32: ground + floors 1..31 + terrace slab (level 32 = ELEV 'terrace floor')",
+   "conf": "med",
+   "src": "ELEV level labels + RERA G+31"
+  },
+  "basements": {
+   "value": 4,
+   "conf": "med",
+   "src": "RERA relay",
+   "basement_height_m": 3.5
+  },
+  "total_height_m": {
+   "value": 121.5,
+   "range": [
+    117,
+    122
+   ],
+   "conf": "med",
+   "src": "ELEV 'building height FFL 186.6' - ground FFL 65.13 (blurry label); RERA 117 / INI 120"
+  },
+  "floor_to_floor_m": {
+   "value": 3.62,
+   "conf": "med",
+   "src": "ELEV FFL labels (5th/10th/15th/30th floor) 18.1 m per 5 floors; labels low-res"
+  },
+  "ground_floor_height_m": {
+   "value": 4.15,
+   "conf": "low-med",
+   "src": "ELEV FFL: 5th floor - ground FFL = 18.63 -> g+4f"
+  }
+ },
+ "plate": {
+  "shape": "two half-ellipses meeting at x=0 (west fuller, east shallower); fitted. Real plan also has fin fan on NE at upper floors and curved west spine: omitted",
+  "width_west_m": {
+   "value": 24.7,
+   "conf": "fit",
+   "src": "ELEV east+north silhouette fit; P16 plan overlay"
+  },
+  "width_east_m": {
+   "value": 14.6,
+   "conf": "fit",
+   "src": "ELEV fit; plan P16 ~12"
+  },
+  "length_ns_m": {
+   "value": 72.0,
+   "conf": "fit",
+   "src": "ELEV east width 69-73 m; plan P16 ~67 (excl. fan)"
+  },
+  "outline_points": 96,
+  "slab_thickness_m": {
+   "value": 0.4,
+   "conf": "low",
+   "src": "estimate"
+  },
+  "slab_edge_outset_m": {
+   "value": -0.45,
+   "conf": "estimate",
+   "src": "slab edge sits behind the curtain wall; c012 shows no slab edge outside the glass"
+  }
+ },
+ "twist": {
+  "total_rotation_deg": {
+   "value": 38.0,
+   "conf": "med",
+   "src": "INI 38 deg cumulative; fit gives 40"
+  },
+  "direction": {
+   "value": 1,
+   "meaning": "+1 = CCW going up viewed from above (north tip swings east->west)",
+   "conf": "med",
+   "PROVISIONAL": true,
+   "src": "plan overlays favour this; silhouette fit alone cannot discriminate sign"
+  },
+  "profile": {
+   "value": "linear",
+   "options": [
+    "linear",
+    "smoothstep",
+    "ease_in",
+    "ease_out",
+    "custom"
+   ],
+   "conf": "fit",
+   "src": "fit exponent 1.03-1.05"
+  },
+  "custom_profile": [
+   [
+    0.0,
+    0.0
+   ],
+   [
+    0.5,
+    0.5
+   ],
+   [
+    1.0,
+    1.0
+   ]
+  ],
+  "axis": "core/atrium centroid (fixed, origin)",
+  "base_offset_deg": {
+   "value": -19.0,
+   "conf": "fit+plan",
+   "src": "plate axis tilts +20 deg (N tip toward E) at ground (P00), ~0 at P16, mirrored at top (P33); symmetric about mid-height"
+  }
+ },
+ "lean": {
+  "total_offset_m": {
+   "value": 7.8,
+   "range": [
+    7,
+    10
+   ],
+   "conf": "fit",
+   "src": "ELEV east edges + plan plate centre drift (P00 +2 m N, P33 -3 m S); architect's 20-25 m not reproduced"
+  },
+  "direction_deg_from_east_ccw": {
+   "value": 270.0,
+   "conf": "med",
+   "PROVISIONAL": true,
+   "note": "south. Supported by east elevation (both edges shift south going up) and plan centre drift. Still unverified vs. site north.",
+   "src": "fit"
+  },
+  "profile": {
+   "value": "linear",
+   "options": [
+    "linear",
+    "smoothstep",
+    "ease_in",
+    "ease_out"
+   ],
+   "conf": "low"
+  }
+ },
+ "exoskeleton": {
+  "ring_beam_depth_m": {
+   "value": 1.25,
+   "conf": "measured-ish",
+   "src": "c012: band depth is ~1/3 of the glass height between bands; floor-to-floor 3.62 -> ~1.2-1.3 m"
+  },
+  "ring_beam_outset_m": {
+   "value": 0.5,
+   "conf": "estimate",
+   "src": "c012 reveal depth vs band depth"
+  },
+  "member_section_m": {
+   "value": [
+    1.0,
+    1.05
+   ],
+   "conf": "measured-ish",
+   "src": "c012: column face is ~1/5 of a bay; bay ~4.3 m"
+  },
+  "columns_on_curve": {
+   "value": 15,
+   "conf": "med",
+   "src": "P16 count"
+  },
+  "columns_on_chord": {
+   "value": 7,
+   "conf": "low-med",
+   "src": "P16 count"
+  },
+  "mullion_spacing_m": {
+   "value": 1.45,
+   "conf": "measured-ish",
+   "src": "c012: 3 glass divisions per bay. CORRECTS v2, which recorded 'none visible'."
+  },
+  "frame_colour_hex": {
+   "value": "#E9E9E5",
+   "conf": "med",
+   "src": "white frame in all renders"
+  },
+  "ring_beam_thick_m": {
+   "value": 0.5,
+   "conf": "estimate",
+   "src": "c012 soffit width"
+  },
+  "ring_beam_chamfer_m": {
+   "value": 0.22,
+   "conf": "measured-ish",
+   "src": "c012: every band has a chamfered soffit, which is what casts its shadow line"
+  },
+  "member_outset_m": {
+   "value": 0.58,
+   "conf": "estimate",
+   "src": "c012: columns stand slightly proud of the bands"
+  },
+  "spine_frac": {
+   "value": [
+    0.16,
+    0.84
+   ],
+   "conf": "med",
+   "src": "c012 left edge and P16 plan: the west curve is a continuous glazed spine with no exoskeleton over it",
+   "note": "fraction of the west half-outline (index range) left frameless"
+  }
+ },
+ "core": {
+  "type": "two triangular cores (apex outward) N and S of atrium, fixed; west edge is curved spine wall (not modelled)",
+  "conf": "med-high",
+  "src": "P00/P16/P33",
+  "wedge_inner_x_m": {
+   "value": 6.0,
+   "conf": "low",
+   "src": "traced roughly"
+  },
+  "wedge_outer_x_m": {
+   "value": 11.0,
+   "conf": "low"
+  },
+  "wedge_y_near_m": {
+   "value": 9.8,
+   "conf": "low",
+   "note": "inner edge distance from axis"
+  },
+  "wedge_y_far_m": {
+   "value": 21.0,
+   "conf": "low"
+  },
+  "note": "v2: clamped so wedges stay inside plate outline at all levels (earlier 20 m wedges poked out of ellipse). Dimensions are low-confidence traces.",
+  "triangles": {
+   "N": [
+    [
+     -9.0,
+     8.4
+    ],
+    [
+     8.0,
+     8.4
+    ],
+    [
+     1.0,
+     18.9
+    ]
+   ],
+   "S": [
+    [
+     -9.0,
+     -8.4
+    ],
+    [
+     8.0,
+     -8.4
+    ],
+    [
+     1.0,
+     -18.9
+    ]
+   ],
+   "conf": "low-med",
+   "src": "P16 traced, origin = atrium centre"
+  }
+ },
+ "atrium": {
+  "height_m": {
+   "value": 107.0,
+   "conf": "high",
+   "src": "INI text + plans + Shivalik 350 ft; 170 m label rejected"
+  },
+  "base_level": {
+   "value": 3,
+   "conf": "med",
+   "src": "green terrace at level 3"
+  },
+  "plan_size_m": {
+   "value": [
+    13.2,
+    16.6
+   ],
+   "note": "[N-S, E-W]; landscape rect (v1 had axes swapped)",
+   "conf": "measured",
+   "src": "P16/P33 garden rect 215x170 px at 12.93 px/m"
+  },
+  "corner_radius_m": 3.0,
+  "plan_shape": "rounded rectangle",
+  "centre_x_m": {
+   "value": -1.0,
+   "conf": "measured",
+   "src": "P16 crop"
+  }
+ },
+ "glass": {
+  "colour_hex": {
+   "value": "#38485C",
+   "conf": "med",
+   "src": "c012 shows a reflective silver-blue, c001/c025 a dark navy; the difference is what it reflects, so the albedo is mid blue-grey and the environment does the work"
+  },
+  "inset_behind_frame_m": {
+   "value": 0.0,
+   "conf": "estimate",
+   "src": "v3: glass is ON the plate outline and the frame stands outside it; v2 put both inside"
+  },
+  "roughness": 0.04,
+  "spec": "unknown (SHGC/VLT/makeup unpublished)"
+ },
+ "feature_band": {
+  "enabled": true,
+  "approx_floor": {
+   "value": 20,
+   "conf": "low-med",
+   "src": "c001: a single dark horizontal band about two thirds up"
+  },
+  "height_floors": 1,
+  "louvres": 7,
+  "inset_m": 0.18
+ },
+ "roof": {
+  "parapet_height_m": {
+   "value": 1.2,
+   "conf": "low"
+  },
+  "plant_screen": "louvred, top centre",
+  "plant_screen_height_m": 5.1,
+  "terrace_restaurant": true,
+  "conf": "med",
+  "note": "ELEV: terrace floor FFL 181.6, building height 186.6 (5 m above terrace)",
+  "crown_depth_m": {
+   "value": 2.4,
+   "conf": "estimate",
+   "src": "c012 top band is about twice a typical band"
+  }
+ },
+ "podium": {
+  "ground_slab_extent_m": [
+   90,
+   110
+  ],
+  "dropoff_canopy": true,
+  "ramp_length_m": 30,
+  "conf": "low-med",
+  "src": "P00 legend items (lobby 283 sqm, retail ring, ramps, drop-off, security cabin)"
+ },
+ "calibration_targets": [
+  "silhouette vs ELEV left and right",
+  "3/4 renders d105 c040 d133 d134",
+  "plan overlay at floors 0/16/31 vs P00/P16/P33",
+  "bay count ~9 across x ~32 high"
+ ],
+ "calibration": {
+  "elev_px_per_m": 6.35,
+  "elev_ground_row": 882,
+  "elev_top_row": 128,
+  "east_offset_ey_m": 58.38,
+  "north_offset_ny_m": 172.43,
+  "fit_rms_sigma_units": 0.97,
+  "src": "fit_silhouette.py"
+ },
+ "entrance": {
+  "portal": true,
+  "sculpture": {
+   "value": true,
+   "conf": "V (exists) / E (form)",
+   "src": "INI text and 08_surroundings/curv_entrance_sign_sculpture_028.jpg confirm a flowing silver sculpture at the drop-off; its exact form is NOT readable from the reference, so the swept ribbon modelled here is our estimate"
+  },
+  "sculpture_height_m": 7.5,
+  "sculpture_radius_m": 4.2
+ }
+}
