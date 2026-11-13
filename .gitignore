@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+web/dist/
+*.tsbuildinfo
+
+# Test artifacts
+web/test-results/
+web/shots/
+deliverables/
+
+# Logs
+*.log
+mcp-server*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.Python
+*.egg-info/
+.eggs/
+
+# Blender
+*.blend1
+*.blend2
+modeling/blend/*.blend1
+
+# Large binary exports (track selectively)
+# Keep optimized GLBs, ignore intermediates
+modeling/exports/*_v[0-9].glb
+!modeling/exports/*_web.glb
+!modeling/exports/*_optimized.glb
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# MCP configuration (user-specific)
+.mcp.json
+
+# Claude/Kiro configuration (project-specific, keep tracked)
+# .claude/
+# .kiro/

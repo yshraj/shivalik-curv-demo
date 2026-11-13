@@ -1,0 +1,16 @@
+{
+  "name": "curv-3d-tools",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Tooling for Shivalik CURV 3D model generation/validation (no website code yet)",
+  "scripts": {
+    "env:check": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python modeling/scripts/env_check.py",
+    "glb:validate": "node modeling/scripts/validate_glb.mjs",
+    "glb:inspect": "gltf-transform inspect",
+    "glb:optimize": "gltf-transform optimize"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "gltf-validator": "^2.0.0-dev.3.10"
+  }
+}
