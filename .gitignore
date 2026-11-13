@@ -33,6 +33,12 @@ __pycache__/
 *.egg-info/
 .eggs/
 
+# Backup files
+*.bak
+*.v[0-9]bak
+*.backup
+*.old
+
 # Blender
 *.blend1
 *.blend2
