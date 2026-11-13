@@ -1,0 +1,35 @@
+// Iteration capture: 12 shots across camera positions, lighting states and viewports.
+// usage: node tests/iter.mjs <url> <outdir>
+import { chromium } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+const [,, url='http://127.0.0.1:4173/', out='shots/iter'] = process.argv;
+mkdirSync(out, { recursive: true });
+const gpu = process.env.SWIFT ? ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] : ['--use-angle=metal'];
+const b = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: [...gpu, '--ignore-gpu-blocklist'] });
+const logs = [];
+const plan = [
+  { vp: 'desk', w: 1440, h: 900, mobile: false, shots: [['day_hero',0,0],['day_mid',0,0.3],['day_close',0,0.42],['day_aerial',0,1],['golden_hero',1,0],['dusk_hero',2,0],['dusk_mid',2,0.3],['night_hero',3,0],['night_mid',3,0.3]] },
+  { vp: 'tab', w: 820, h: 1180, mobile: false, shots: [['day_hero',0,0],['dusk_hero',2,0],['night_hero',3,0]] },
+  { vp: 'phone', w: 390, h: 844, mobile: true, shots: [['day_hero',0,0],['dusk_hero',2,0],['night_hero',3,0]] },
+];
+for (const v of plan) {
+  const ctx = await b.newContext({ viewport: { width: v.w, height: v.h }, deviceScaleFactor: v.mobile ? 2 : 1, hasTouch: v.mobile, isMobile: v.mobile });
+  const p = await ctx.newPage();
+  p.on('console', m => { if (['error'].includes(m.type())) logs.push(v.vp+' '+m.text()); });
+  p.on('pageerror', e => logs.push(v.vp+' pageerror: '+e.message));
+  p.on('requestfailed', r => logs.push(v.vp+' reqfail: '+r.url()));
+  await p.goto(url);
+  await p.waitForFunction(() => window.__curv && (window.__curv.contextReady || window.__curv.failed), null, { timeout: 180000 });
+  await p.waitForTimeout(3500);
+  let curT = -1;
+  for (const [name, t, pr] of v.shots) {
+    if (t !== curT) { await p.click(`#tod button[data-t="${t}"]`); await p.waitForTimeout(6500); curT = t; }
+    await p.evaluate(pr => { scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * pr); }, pr);
+    await p.waitForTimeout(4500);
+    await p.screenshot({ path: `${out}/${v.vp}_${name}.png` });
+  }
+  console.log(v.vp, JSON.stringify(await p.evaluate(() => ({ calls: __curv.drawCalls, tris: __curv.triangles, fps: __curv.fps, stats: __curv.contextStats }))));
+  await ctx.close();
+}
+console.log(logs.length ? logs.join('\n') : 'no console errors / failed requests');
+await b.close();

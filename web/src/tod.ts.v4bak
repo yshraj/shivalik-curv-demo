@@ -1,0 +1,100 @@
+import { Color } from 'three';
+
+export interface TodState {
+  sunAz: number; sunEl: number; sunColor: Color; sunInt: number;
+  hemiSky: Color; hemiGround: Color; hemiInt: number;
+  fog: Color; fogDensity: number; exposure: number;
+  zenith: Color; horizon: Color; cloudLit: Color; cloudShade: Color;
+  cover: number; stars: number; glow: number; lamp: number; envInt: number; disc: number;
+  night: number; bloom: number; aoInt: number; facadeWash: Color; washInt: number;
+}
+
+type Spec = {
+  sunAz: number; sunEl: number; sunColor: string; sunInt: number;
+  hemiSky: string; hemiGround: string; hemiInt: number;
+  fog: string; fogDensity: number; exposure: number;
+  zenith: string; horizon: string; cloudLit: string; cloudShade: string;
+  cover: number; stars: number; glow: number; lamp: number; envInt: number; disc: number;
+  night: number; bloom: number; aoInt: number; facadeWash: string; washInt: number;
+};
+
+/**
+ * Four keyframes: 0 daylight, 1 golden hour, 2 blue hour, 3 night.
+ *
+ * Authored against the INI reference set: `01_overall_exterior` for daylight and
+ * golden hour, `07_lighting/curv_night_blue_hour_trails_025.jpg` for blue hour and
+ * `curv_blue_hour_road_026.jpg` for night. The defining property of all four
+ * references is strong aerial perspective - the second row of buildings is already
+ * half dissolved - so `fogDensity` is deliberately high and `fog` is the same hue
+ * as the sky at the horizon, which is what makes the haze read as distance rather
+ * than as a grey wash.
+ *
+ * `washInt` drives the architectural uplighting on the white exoskeleton. In the
+ * night reference the frame is washed warm-white from below; it is not emissive.
+ */
+const SPECS: Spec[] = [
+  {
+    sunAz: 228, sunEl: 42, sunColor: '#fff0d6', sunInt: 3.5,
+    hemiSky: '#a9c6ea', hemiGround: '#6c685a', hemiInt: 0.55,
+    fog: '#bdd0e6', fogDensity: 0.00066, exposure: 1.0,
+    zenith: '#2468bd', horizon: '#b6cde8', cloudLit: '#ffffff', cloudShade: '#aab8c9',
+    cover: 0.44, stars: 0, glow: 0, lamp: 0, envInt: 1.0, disc: 1, night: 0,
+    bloom: 0.1, aoInt: 1.0, facadeWash: '#ffe9c8', washInt: 0,
+  },
+  {
+    sunAz: 276, sunEl: 6.5, sunColor: '#ffb066', sunInt: 5.4,
+    hemiSky: '#9fb3d8', hemiGround: '#7a6553', hemiInt: 0.6,
+    fog: '#e3c6ab', fogDensity: 0.00096, exposure: 1.0,
+    zenith: '#4c7ab6', horizon: '#f7d3a6', cloudLit: '#ffd4a4', cloudShade: '#8d8098',
+    cover: 0.5, stars: 0, glow: 0.12, lamp: 0.25, envInt: 0.95, disc: 1, night: 0.25,
+    bloom: 0.22, aoInt: 0.9, facadeWash: '#ffe2bb', washInt: 0.1,
+  },
+  {
+    sunAz: 291, sunEl: 1.2, sunColor: '#d08a50', sunInt: 0.7,
+    hemiSky: '#3f63b8', hemiGround: '#242a4a', hemiInt: 0.95,
+    fog: '#4766b0', fogDensity: 0.00108, exposure: 1.1,
+    zenith: '#0c3aa6', horizon: '#5d9ad8', cloudLit: '#7f9ad0', cloudShade: '#2a3f86',
+    cover: 0.42, stars: 0.25, glow: 0.78, lamp: 0.85, envInt: 0.85, disc: 0.0, night: 0.7,
+    bloom: 0.34, aoInt: 0.7, facadeWash: '#ffe0b8', washInt: 0.32,
+  },
+  {
+    sunAz: 104, sunEl: 34, sunColor: '#8aa0e0', sunInt: 0.2,
+    hemiSky: '#22346a', hemiGround: '#0b0e18', hemiInt: 0.5,
+    fog: '#101f45', fogDensity: 0.00104, exposure: 1.2,
+    zenith: '#040c2c', horizon: '#173068', cloudLit: '#324a86', cloudShade: '#0a1330',
+    cover: 0.36, stars: 1, glow: 1, lamp: 1, envInt: 0.6, disc: 0.0, night: 1,
+    bloom: 0.38, aoInt: 0.55, facadeWash: '#ffe0b8', washInt: 0.2,
+  },
+];
+
+export const TOD_COUNT = SPECS.length;
+
+const NUM: (keyof Spec)[] = ['sunAz', 'sunEl', 'sunInt', 'hemiInt', 'fogDensity', 'exposure', 'cover', 'stars', 'glow', 'lamp', 'envInt', 'disc', 'night', 'bloom', 'aoInt', 'washInt'];
+const COL: (keyof Spec)[] = ['sunColor', 'hemiSky', 'hemiGround', 'fog', 'zenith', 'horizon', 'cloudLit', 'cloudShade', 'facadeWash'];
+
+const parsed = SPECS.map((s) => {
+  const c: Record<string, Color> = {};
+  for (const k of COL) c[k as string] = new Color(s[k] as string);
+  return c;
+});
+
+export function makeState(): TodState {
+  const o = {} as Record<string, unknown>;
+  for (const k of NUM) o[k] = 0;
+  for (const k of COL) o[k] = new Color();
+  return o as unknown as TodState;
+}
+
+/** t in [0, TOD_COUNT-1]. Smooth between neighbouring keyframes. */
+export function sampleTod(t: number, out: TodState): TodState {
+  const top = SPECS.length - 1;
+  const tt = Math.min(top, Math.max(0, t));
+  const i = Math.min(top - 1, Math.floor(tt));
+  const f = tt - i;
+  const s = f * f * (3 - 2 * f);
+  const a = SPECS[i], b = SPECS[i + 1];
+  const rec = out as unknown as Record<string, number | Color>;
+  for (const k of NUM) rec[k as string] = (a[k] as number) + ((b[k] as number) - (a[k] as number)) * s;
+  for (const k of COL) (rec[k as string] as Color).lerpColors(parsed[i][k as string], parsed[i + 1][k as string], s);
+  return out;
+}

@@ -1,0 +1,547 @@
+import {
+  BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group,
+  IcosahedronGeometry, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, Object3D,
+  PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
+} from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GRID, blockKind, blockRect, rng, roadX, roadZ } from './ground';
+import type { Obstacle } from './buildings';
+
+/**
+ * Street and park planting.
+ *
+ * The previous pass built each canopy as one smooth ellipsoid, which is what made
+ * the city read as a game: a real tree's silhouette is a ragged outline of several
+ * overlapping masses carried on visible branches, and its leaves are much darker
+ * and less saturated than a lit green. So a canopy here is 3-6 noise-displaced
+ * lobes sitting on splayed branches, the palette is olive rather than grass, and
+ * the per-instance tint varies value far more than hue - which is what actually
+ * varies between trees of the same species.
+ *
+ * Species are generic subcontinental street trees (rain tree, neem, a columnar
+ * conifer) chosen to match the planting visible in the GIFT City references; they
+ * are not identified from a planting schedule.
+ */
+
+interface Lobe { x: number; y: number; z: number; r: number; flat: number }
+
+const TRUNK_A = new Color('#5a4c3e');
+const TRUNK_B = new Color('#3a3128');
+const LEAF_DARK = new Color('#34492a');
+const LEAF_MID = new Color('#5b7e38');
+const LEAF_HI = new Color('#93b05a');
+const FLOWER = [new Color('#d9719f'), new Color('#e58bb2'), new Color('#c24f86')];
+
+function h31(x: number, y: number, z: number) {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function vnoise(x: number, y: number, z: number) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
+  const l = (a: number, b: number, t: number) => a + (b - a) * t;
+  const c = (dx: number, dy: number, dz: number) => h31(ix + dx, iy + dy, iz + dz);
+  return l(
+    l(l(c(0, 0, 0), c(1, 0, 0), sx), l(c(0, 1, 0), c(1, 1, 0), sx), sy),
+    l(l(c(0, 0, 1), c(1, 0, 1), sx), l(c(0, 1, 1), c(1, 1, 1), sx), sy),
+    sz,
+  );
+}
+
+type Pal = { dark: Color; mid: Color; hi: Color };
+const GREEN: Pal = { dark: LEAF_DARK, mid: LEAF_MID, hi: LEAF_HI };
+
+/** One foliage cluster: a sphere pushed in and out by two octaves of noise. */
+function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
+  const g = new IcosahedronGeometry(1, detail);
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const nor = new Float32Array(p.count * 3);
+  const c = new Color();
+  for (let i = 0; i < p.count; i++) {
+    const x0 = p.getX(i), y0 = p.getY(i), z0 = p.getZ(i);
+    const len = Math.hypot(x0, y0, z0) || 1;
+    const nx = x0 / len, ny = y0 / len, nz = z0 / len;
+    const lo = vnoise(nx * 1.9 + seed, ny * 1.9, nz * 1.9);
+    const hi = vnoise(nx * 5.4 + seed * 3, ny * 5.4, nz * 5.4);
+    const bump = 0.72 + 0.5 * lo + 0.2 * hi;
+    p.setXYZ(i, nx * bump * l.r + l.x, ny * bump * l.r * l.flat + l.y, nz * bump * l.r + l.z);
+    // Foliage catches sky light from above; a true sphere normal reads as a plastic ball.
+    let mx = nx * 0.55, my = ny * 0.62 + 0.5, mz = nz * 0.55;
+    const ml = Math.hypot(mx, my, mz) || 1;
+    mx /= ml; my /= ml; mz /= ml;
+    nor[i * 3] = mx; nor[i * 3 + 1] = my; nor[i * 3 + 2] = mz;
+    const t = Math.min(1, Math.max(0, 0.46 + 0.5 * ny + 0.35 * (hi - 0.5)));
+    c.copy(pal.dark).lerp(pal.mid, Math.min(1, t * 1.6));
+    if (t > 0.6) c.lerp(pal.hi, (t - 0.6) / 0.4 * 0.7);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.deleteAttribute('uv');
+  return g.toNonIndexed();
+}
+
+function woodGeo(from: Vector3, to: Vector3, r0: number, r1: number, sides: number, dark: number) {
+  const dir = to.clone().sub(from);
+  const h = dir.length();
+  const g = new CylinderGeometry(r1, r0, h, sides, 1, true).translate(0, h / 2, 0).toNonIndexed();
+  const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir.clone().normalize());
+  g.applyQuaternion(q);
+  g.translate(from.x, from.y, from.z);
+  const n = g.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  const c = TRUNK_A.clone().lerp(TRUNK_B, dark);
+  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/** A drooping palm frond: tapered strip bent over a parabola, double-sided in the material. */
+function frondGeo(base: Vector3, az: number, len: number, droop: number, width: number, seed: number) {
+  const segs = 6;
+  const pos: number[] = [], col: number[] = [], nor: number[] = [];
+  const dx = Math.cos(az), dz = Math.sin(az);
+  const side = new Vector3(-dz, 0, dx);
+  const c = new Color();
+  const pt = (t: number) => new Vector3(base.x + dx * len * t, base.y + len * (0.62 * t - droop * t * t), base.z + dz * len * t);
+  for (let s = 0; s < segs; s++) {
+    const t0 = s / segs, t1 = (s + 1) / segs;
+    const w = (t: number) => width * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.92 + 0.08)), 0.7) * (0.85 + 0.3 * h31(seed, Math.floor(t * 6), az));
+    const a = pt(t0), b = pt(t1);
+    const q = [a.clone().addScaledVector(side, w(t0)), a.clone().addScaledVector(side, -w(t0)), b.clone().addScaledVector(side, w(t1)), b.clone().addScaledVector(side, -w(t1))];
+    // Both windings carry the same upward normal, so the underside of a frond is lit like its top.
+    for (const i of [0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2]) {
+      pos.push(q[i].x, q[i].y, q[i].z); nor.push(0, 1, 0);
+      c.copy(LEAF_MID).lerp(LEAF_HI, 0.25 + 0.6 * t0).multiplyScalar(0.85 + 0.3 * h31(seed, s, 3));
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  return g;
+}
+
+type Kind = 'rain' | 'neem' | 'flower' | 'column' | 'palm';
+interface KindCfg { trunkH: number; trunkR: number; limbs: number; elev: number; len: number; clusterR: number; flat: number; pal: (R: () => number) => Pal }
+
+const KINDS: Record<Kind, KindCfg> = {
+  rain:   { trunkH: 5.0, trunkR: 0.40, limbs: 6, elev: 0.38, len: 6.2, clusterR: 2.0, flat: 0.68, pal: () => GREEN },
+  neem:   { trunkH: 3.8, trunkR: 0.30, limbs: 6, elev: 0.85, len: 3.9, clusterR: 1.65, flat: 0.88, pal: () => GREEN },
+  flower: { trunkH: 3.3, trunkR: 0.26, limbs: 5, elev: 0.8, len: 3.4, clusterR: 1.55, flat: 0.8,
+    pal: (R) => R() < 0.62 ? { dark: FLOWER[2], mid: FLOWER[0], hi: FLOWER[1] } : GREEN },
+  column: { trunkH: 1.6, trunkR: 0.24, limbs: 5, elev: 1.38, len: 3.2, clusterR: 1.25, flat: 1.45, pal: () => GREEN },
+  palm:   { trunkH: 9.5, trunkR: 0.26, limbs: 0, elev: 0, len: 0, clusterR: 0, flat: 1, pal: () => GREEN },
+};
+
+/**
+ * Procedural branching tree. Trunk, then limbs splayed from the crown, a sub-branch
+ * forking off each limb, and a small noise-displaced foliage cluster on every tip.
+ * Many small clusters give a ragged, see-through outline (the previous five big
+ * lobes read as green balls); the wood stays visible between them.
+ */
+function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2): { geo: BufferGeometry; fringe: BufferGeometry | null } {
+  const cfg = KINDS[kind];
+  const R = rng(seed * 7919 + 17);
+  const parts: BufferGeometry[] = [];
+  const sides = lod === 0 ? 7 : lod === 1 ? 5 : 4;
+  const detail = lod === 0 ? 1 : 0;
+  const cards: Lobe[] = [];
+
+  if (kind === 'palm') {
+    const H = cfg.trunkH * (0.85 + R() * 0.3), bend = (R() - 0.5) * 1.6, az0 = R() * 6.28;
+    const segN = lod === 2 ? 2 : 5;
+    let prev = new Vector3(0, 0, 0);
+    for (let i = 1; i <= segN; i++) {
+      const t = i / segN;
+      const cur = new Vector3(Math.cos(az0) * bend * t * t, H * t, Math.sin(az0) * bend * t * t);
+      parts.push(woodGeo(prev, cur, cfg.trunkR * (1.25 - 0.45 * (i - 1) / segN), cfg.trunkR * (1.25 - 0.45 * i / segN), sides, 0.15 + 0.2 * (i % 2)));
+      prev = cur;
+    }
+    const nf = lod === 2 ? 7 : 11;
+    for (let i = 0; i < nf; i++) {
+      const az = (i / nf) * 6.283 + R() * 0.4;
+      parts.push(frondGeo(prev, az, 3.6 + R() * 1.4, 0.55 + R() * 0.7, 0.62, seed + i));
+    }
+    const geo = mergeGeometries(parts, false)!;
+    parts.forEach((p) => p.dispose());
+    geo.computeBoundingSphere();
+    return { geo, fringe: null };
+  }
+
+  const th = cfg.trunkH * (0.88 + R() * 0.28);
+  const lean = (R() - 0.5) * 1.0;
+  const mid = new Vector3(lean * 0.3, th * 0.55, lean * 0.1);
+  const top = new Vector3(lean * 0.55, th, lean * 0.25);
+  parts.push(woodGeo(new Vector3(0, 0, 0), mid, cfg.trunkR * 1.15, cfg.trunkR * 0.8, sides, 0));
+  parts.push(woodGeo(mid, top, cfg.trunkR * 0.8, cfg.trunkR * 0.58, sides, 0.1));
+  const pal = cfg.pal(R);
+  let ci = 0;
+  const cluster = (x: number, y: number, z: number, r: number, ps: Pal = pal) => {
+    const l: Lobe = { x, y, z, r, flat: cfg.flat * (0.9 + R() * 0.2) };
+    parts.push(lobeGeo(l, detail, seed * 3.1 + ci++ * 5.3, ps));
+    cards.push(l);
+  };
+  const N = cfg.limbs + (R() < 0.5 ? 1 : 0);
+  for (let i = 0; i < N; i++) {
+    const az = (i / N) * 6.283 + (R() - 0.5) * 0.8;
+    const el = cfg.elev + (R() - 0.5) * 0.35;
+    const L = cfg.len * (0.8 + R() * 0.4);
+    const dir = new Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    const end = top.clone().addScaledVector(dir, L);
+    parts.push(woodGeo(top, end, cfg.trunkR * 0.5, cfg.trunkR * 0.2, Math.max(3, sides - 2), 0.4));
+    const ps = cfg.pal(R);
+    cluster(end.x, end.y, end.z, cfg.clusterR * (0.85 + R() * 0.4), ps);
+    if (lod < 2) {
+      const f = top.clone().addScaledVector(dir, L * 0.55);
+      const az2 = az + (R() < 0.5 ? 0.8 : -0.8);
+      const el2 = el + 0.25;
+      const d2 = new Vector3(Math.cos(az2) * Math.cos(el2), Math.sin(el2), Math.sin(az2) * Math.cos(el2));
+      const e2 = f.clone().addScaledVector(d2, L * 0.6);
+      parts.push(woodGeo(f, e2, cfg.trunkR * 0.28, cfg.trunkR * 0.12, 3, 0.55));
+      cluster(e2.x, e2.y, e2.z, cfg.clusterR * (0.7 + R() * 0.3), ps);
+      if (lod === 0 && R() < 0.7) cluster(f.x * 0.9, f.y + cfg.clusterR * 0.5, f.z * 0.9, cfg.clusterR * 0.62, ps);
+    }
+  }
+  cluster(top.x, top.y + cfg.clusterR * 0.9 * cfg.flat, top.z, cfg.clusterR * 1.0);
+
+  const geo = mergeGeometries(parts, false)!;
+  parts.forEach((p) => p.dispose());
+  geo.computeBoundingSphere();
+  return { geo, fringe: lod === 2 ? null : fringeGeo(cards, lod === 0 ? 2 : 1, seed, pal) };
+}
+
+/**
+ * Alpha mask for the leaf cards: many small leaflets on a transparent card. The
+ * clusters give a canopy its mass, but its outline is what the eye reads; these
+ * cards sit on the outside of each cluster and break the outline into leaf shapes.
+ */
+function leafMask(size = 256) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const c = cv.getContext('2d')!;
+  c.clearRect(0, 0, size, size);
+  const R = rng(9182);
+  const cx = size / 2, cy = size / 2;
+  for (let i = 0; i < 320; i++) {
+    const a = R() * Math.PI * 2;
+    const rad = Math.pow(R(), 0.62) * size * 0.46;
+    const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad * 0.86;
+    const rr = size * (0.014 + R() * 0.03) * (1 - rad / (size * 0.52) * 0.4);
+    c.fillStyle = '#fff';
+    c.save(); c.translate(x, y); c.rotate(a + (R() - 0.5) * 1.4);
+    c.beginPath(); c.ellipse(0, 0, rr * 2.1, rr * 0.8, 0, 0, 6.3); c.fill();
+    c.restore();
+  }
+  const t = new CanvasTexture(cv);
+  t.colorSpace = SRGBColorSpace;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  return t;
+}
+
+/** Leaf cards on the outside of each foliage cluster, as one merged geometry. */
+function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGeometry | null {
+  const R = rng(Math.floor(seed * 7919) + 13);
+  const parts: BufferGeometry[] = [];
+  const c = new Color();
+  for (const l of lobes) {
+    for (let k = 0; k < per; k++) {
+      const a = R() * Math.PI * 2, b = Math.acos(1 - 1.6 * R());
+      const nx = Math.sin(b) * Math.cos(a), ny = Math.cos(b), nz = Math.sin(b) * Math.sin(a);
+      const w = l.r * (0.95 + R() * 0.5);
+      const g = new PlaneGeometry(w * 2, w * 1.7);
+      g.rotateZ((R() - 0.5) * 1.6);
+      g.rotateY(a + Math.PI / 2);
+      g.rotateX((R() - 0.5) * 0.8);
+      g.translate(l.x + nx * l.r * 0.72, l.y + ny * l.r * l.flat * 0.72, l.z + nz * l.r * 0.72);
+      const n = g.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      const t = Math.min(1, Math.max(0, 0.5 + 0.5 * ny));
+      c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45);
+      for (let q = 0; q < n; q++) { col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
+      g.setAttribute('color', new Float32BufferAttribute(col, 3));
+      parts.push(g.toNonIndexed());
+    }
+  }
+  if (!parts.length) return null;
+  const m = mergeGeometries(parts, false);
+  parts.forEach((p) => p.dispose());
+  if (m) m.computeBoundingSphere();
+  return m;
+}
+
+interface SpeciesLod { geo: BufferGeometry; fringe: BufferGeometry | null }
+interface Species { name: Kind; weight: number; lods: [SpeciesLod, SpeciesLod, SpeciesLod]; doubleSided: boolean }
+
+function makeSpecies(): Species[] {
+  const defs: { kind: Kind; weight: number; seed: number }[] = [
+    { kind: 'rain', weight: 0.17, seed: 1 }, { kind: 'rain', weight: 0.14, seed: 2 },
+    { kind: 'neem', weight: 0.12, seed: 3 }, { kind: 'neem', weight: 0.1, seed: 4 },
+    { kind: 'flower', weight: 0.1, seed: 5 }, { kind: 'flower', weight: 0.07, seed: 6 },
+    { kind: 'column', weight: 0.08, seed: 7 },
+    { kind: 'palm', weight: 0.12, seed: 8 }, { kind: 'palm', weight: 0.1, seed: 9 },
+  ];
+  return defs.map((d) => ({
+    name: d.kind, weight: d.weight, doubleSided: false,
+    lods: [genTree(d.kind, d.seed, 0), genTree(d.kind, d.seed, 1), genTree(d.kind, d.seed, 2)],
+  }));
+}
+
+export interface Trees {
+  group: Group;
+  tick(time: number): void;
+  setNight(n: number): void;
+  count: number;
+  dispose(): void;
+}
+
+export function buildTrees(radius: number, spacingScale: number, footprints: Obstacle[], keepClear: Obstacle[]): Trees {
+  const sp = makeSpecies();
+  const R = rng(4242);
+  const obstacles = footprints.concat(keepClear);
+  const NEAR = 300;
+
+  const blocked = (x: number, z: number, pad = 5) => {
+    for (const o of obstacles) if (x > o.x0 - pad && x < o.x1 + pad && z > o.z0 - pad && z < o.z1 + pad) return true;
+    return false;
+  };
+
+  type Inst = { x: number; z: number; s: number; r: number; sp: number; lod: 0 | 1 | 2; tint: number };
+  const insts: Inst[] = [];
+  const taken: Inst[] = [];
+  const pick = (median: boolean) => {
+    const v = R();
+    if (median) return v < 0.7 ? (v < 0.35 ? 7 : 8) : 6;
+    let a = 0;
+    for (let i = 0; i < sp.length; i++) { a += sp[i].weight; if (v < a) return i; }
+    return 0;
+  };
+  const add = (x: number, z: number, median = false, scale = 1) => {
+    const d = Math.hypot(x, z);
+    if (d > radius) return;
+    if (blocked(x, z, 4)) return;
+    // Minimum spacing: a continuous hedge of canopies is the other half of the
+    // game-engine look. Real street planting has gaps you can see the city through.
+    const min = d < NEAR ? 17 : 23;
+    for (let i = taken.length - 1, n = 0; i >= 0 && n < 220; i--, n++) {
+      const t = taken[i];
+      if (Math.abs(t.x - x) < min && Math.abs(t.z - z) < min) return;
+    }
+    const inst = { x, z, s: scale * (0.62 + R() * 0.78), r: R() * 6.28, sp: pick(median), lod: (d < 130 ? 0 : d < NEAR ? 1 : 2) as 0 | 1 | 2, tint: R() };
+    insts.push(inst);
+    taken.push(inst);
+  };
+
+  const span = Math.ceil(radius / GRID.pz) + 1;
+  // Avenue rows: regular spacing with occasional gaps, as planted streets actually are.
+  for (let i = -span; i <= span; i++) {
+    const rx = roadX(i), rz = roadZ(i);
+    const pitch = 18 * spacingScale;
+    for (let t = -radius; t <= radius; t += pitch) {
+      for (const off of [-15.5, 15.5]) {
+        if (R() < 0.82) add(rx + off + (R() - 0.5) * 1.6, t + (R() - 0.5) * 2.4);
+        if (R() < 0.82) add(t + (R() - 0.5) * 2.4, rz + off + (R() - 0.5) * 1.6);
+      }
+      if (R() < 0.45) {
+        add(rx + (R() - 0.5), t + (R() - 0.5) * 3, true, 0.85);
+        add(t + (R() - 0.5) * 3, rz + (R() - 0.5), true, 0.85);
+      }
+    }
+  }
+  // Parks: an uneven stand, denser at the edges than in the middle.
+  for (let j = -span; j <= span; j++) for (let k = -span; k <= span; k++) {
+    if (blockKind(j, k) !== 'park') continue;
+    const b = blockRect(j, k);
+    const n = Math.floor(((b.x1 - b.x0) * (b.z1 - b.z0)) / (900 * spacingScale));
+    for (let q = 0; q < n; q++) {
+      const u = R(), v = R();
+      const edge = Math.pow(Math.abs(u - 0.5) * 2, 0.6) > R() ? 1 : 0;
+      const x = b.x0 + 8 + (edge ? u : 0.2 + u * 0.6) * (b.x1 - b.x0 - 16);
+      add(x, b.z0 + 8 + v * (b.z1 - b.z0 - 16), false, 1.05 + R() * 0.25);
+    }
+  }
+  // Plot frontages.
+  for (let j = -span; j <= span; j++) for (let k = -span; k <= span; k++) {
+    const kind = blockKind(j, k);
+    if (kind === 'park') continue;
+    const b = blockRect(j, k);
+    const inset = 6;
+    const stepM = (kind === 'plaza' ? 24 : 40) * spacingScale;
+    for (let x = b.x0 + inset; x < b.x1 - inset; x += stepM) {
+      if (R() < 0.8) add(x + R() * 4, b.z0 + inset + R() * 3);
+      if (R() < 0.8) add(x + R() * 4, b.z1 - inset - R() * 3);
+    }
+    for (let z = b.z0 + inset; z < b.z1 - inset; z += stepM) {
+      if (R() < 0.8) add(b.x0 + inset + R() * 3, z + R() * 4);
+      if (R() < 0.8) add(b.x1 - inset - R() * 3, z + R() * 4);
+    }
+  }
+  // Tower plot: dense planting on both sides of the loop road (the aerial reference shows a continuous green
+  // band), loose groves on the east strip, and the drop-off apron in front of the tower kept open.
+  for (let a = 0; a < 6.283; a += 0.11) {
+    const ang = Math.PI / 2 + a * 0.5; // west half circle, from south round to north
+    for (const off of [-12, 12]) {
+      const rr = 62 + off;
+      if (a < Math.PI * 2) add(-Math.sin(a * 0.5) * 0 + Math.cos(ang) * rr + (R() - 0.5) * 3, Math.sin(ang) * rr + (R() - 0.5) * 3, false, 1.05 + R() * 0.3);
+    }
+  }
+  for (let z = -62; z <= 62; z += 14) { add(64 + 13 + R() * 3, z + R() * 4, false, 1.1 + R() * 0.3); add(64 - 14 - R() * 2, z + R() * 4, false, 0.95); }
+  for (let x = 6; x <= 58; x += 14) { add(x + R() * 4, -62 - 13 - R() * 3, false, 1.1); add(x + R() * 4, 62 + 13 + R() * 3, false, 1.1); }
+  for (let q = 0; q < 8; q++) add(30 + R() * 20, -48 + R() * 96, false, 1.1 + R() * 0.3);
+
+  const group = new Group();
+  const geos: BufferGeometry[] = [];
+  const mats: MeshStandardMaterial[] = [];
+  const uTime = { value: 0 };
+  const uNight = { value: 0 };
+  const dummy = new Object3D();
+  const q = new Quaternion();
+  const up = new Vector3(0, 1, 0);
+  const m4 = new Matrix4();
+  const col = new Color();
+
+  const swayMat = () => {
+    const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0 });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = uTime;
+      sh.uniforms.uNight = uNight;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vOP; uniform float uNight;
+float lh(vec3 p){ p = fract(p*vec3(443.9,441.4,437.2)); p += dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }
+float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x), mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x), f.y),
+             mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x), mix(lh(i+vec3(0,1,1)),lh(i+vec3(1,1,1)),f.x), f.y), f.z); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+// Clump shading: a mid-grey-centred modulation, so the mean brightness of the
+// canopy is unchanged and only its internal contrast rises.
+float cl = ln(vOP * 1.55) * 0.65 + ln(vOP * 4.8) * 0.35;
+diffuseColor.rgb *= 0.50 + 0.50 * cl;
+// Foliage at night is nearly monochrome; keeping it green is a classic tell.
+float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.82, 0.90, 1.08), uNight * 0.72);`);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vOP;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+{
+  #ifdef USE_INSTANCING
+    vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+  #else
+    vec3 ip = vec3(0.0);
+  #endif
+  vOP = position;
+  float amt = smoothstep(3.5, 11.0, position.y) * 0.13;
+  transformed.x += sin(uTime * 1.1 + ip.x * 0.37 + ip.z * 0.21) * amt;
+  transformed.z += cos(uTime * 0.92 + ip.z * 0.29 + ip.x * 0.17) * amt * 0.8;
+}`);
+    };
+    mats.push(m);
+    return m;
+  };
+
+  // One shared alpha mask for every fringe card.
+  const leafTex = leafMask(256);
+  const fringeMat = () => {
+    const m = swayMat();
+    m.alphaMap = leafTex;
+    m.alphaTest = 0.4;
+    m.side = DoubleSide;
+    m.shadowSide = DoubleSide;
+    return m;
+  };
+
+  let total = 0;
+  for (let si = 0; si < sp.length; si++) {
+    for (const lod of [0, 1, 2] as const) {
+      const list = insts.filter((i) => i.sp === si && i.lod === lod);
+      if (!list.length) continue;
+      const { geo, fringe: fgeo } = sp[si].lods[lod];
+      geos.push(geo);
+      const gm = swayMat();
+      if (sp[si].doubleSided) { gm.side = DoubleSide; gm.shadowSide = DoubleSide; }
+      const fmesh = fgeo ? new InstancedMesh(fgeo, fringeMat(), list.length) : null;
+      if (fgeo) geos.push(fgeo);
+      const mesh = new InstancedMesh(geo, gm, list.length);
+      list.forEach((t, i) => {
+        q.setFromAxisAngle(up, t.r);
+        dummy.position.set(t.x, 0, t.z);
+        dummy.quaternion.copy(q);
+        dummy.scale.set(t.s * (0.9 + ((t.tint * 5.17) % 1) * 0.25), t.s * (0.92 + ((t.tint * 2.3) % 1) * 0.2), t.s * (0.9 + ((t.tint * 3.11) % 1) * 0.25));
+        dummy.updateMatrix();
+        m4.copy(dummy.matrix);
+        mesh.setMatrixAt(i, m4);
+        fmesh?.setMatrixAt(i, m4);
+        // Near-white multiplicative tint: value varies far more than hue between neighbours.
+        const v = 0.78 + ((t.tint * 7.31) % 1) * 0.42, hs = (((t.tint * 9.7) % 1) - 0.5) * 0.16;
+        col.setRGB(v * (1 + hs), v, v * (1 - hs * 1.4));
+        mesh.setColorAt(i, col);
+        fmesh?.setColorAt(i, col);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.castShadow = lod < 2;
+      mesh.receiveShadow = lod < 2;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      if (fmesh) {
+        fmesh.instanceMatrix.needsUpdate = true;
+        if (fmesh.instanceColor) fmesh.instanceColor.needsUpdate = true;
+        fmesh.castShadow = lod === 0;
+        fmesh.receiveShadow = false;
+        fmesh.frustumCulled = false;
+        group.add(fmesh);
+      }
+      total += list.length;
+    }
+  }
+
+  // Median hedging and bed planting in the near field.
+  const shrubGeo = new IcosahedronGeometry(1, 1);
+  {
+    const p = shrubGeo.attributes.position;
+    const sc = new Float32Array(p.count * 3);
+    const c = new Color();
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      c.copy(LEAF_DARK).lerp(LEAF_MID, 0.35 + 0.5 * y);
+      sc[i * 3] = c.r; sc[i * 3 + 1] = c.g; sc[i * 3 + 2] = c.b;
+    }
+    shrubGeo.setAttribute('color', new Float32BufferAttribute(sc, 3));
+    shrubGeo.deleteAttribute('uv');
+  }
+  geos.push(shrubGeo);
+  const shrubs: { x: number; z: number; s: number }[] = [];
+  for (let i = -3; i <= 3; i++) {
+    const rx = roadX(i), rz = roadZ(i);
+    for (let t = -300; t <= 300; t += 5.6) {
+      for (const [x, z] of [[rx + (R() - 0.5) * 1.5, t], [t, rz + (R() - 0.5) * 1.5]]) {
+        if (Math.hypot(x, z) < 330 && R() < 0.9 && !blocked(x, z, 1)) shrubs.push({ x, z, s: 0.55 + R() * 0.6 });
+      }
+    }
+  }
+  if (shrubs.length) {
+    const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
+    mats.push(m);
+    const sm = new InstancedMesh(shrubGeo, m, shrubs.length);
+    shrubs.forEach((s, i) => {
+      dummy.position.set(s.x, 0.42 * s.s, s.z); dummy.rotation.set(0, R() * 6, 0);
+      dummy.scale.set(s.s * 1.8, s.s * 0.72, s.s * 1.5); dummy.updateMatrix(); sm.setMatrixAt(i, dummy.matrix);
+    });
+    sm.instanceMatrix.needsUpdate = true;
+    sm.frustumCulled = false;
+    sm.receiveShadow = true;
+    group.add(sm);
+  }
+
+  return {
+    group, count: total,
+    tick(t) { uTime.value = t; },
+    setNight(n) { uNight.value = n; },
+    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); leafTex.dispose(); },
+  };
+}
