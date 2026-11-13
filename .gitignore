@@ -45,10 +45,17 @@ __pycache__/
 modeling/blend/*.blend1
 
 # Large binary exports (track selectively)
-# Keep optimized GLBs, ignore intermediates
+# Keep optimized/web GLBs, ignore intermediates
 modeling/exports/*_v[0-9].glb
+modeling/exports/*_environment.glb
 !modeling/exports/*_web.glb
 !modeling/exports/*_optimized.glb
+
+# Blender source files (large binaries)
+modeling/blend/
+
+# Generated renders (output artifacts)
+modeling/renders/
 
 # Environment
 .env
