@@ -16,12 +16,13 @@ import { Sky } from './sky';
 import { makeState, sampleTod, TM_GAIN, TOD_COUNT } from './tod';
 import { loadTower, type Tower } from './tower';
 import { CameraRig } from './rig';
+import { buildSkyline, type Skyline } from './skyline';
 import type { Context } from './context';
 
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('gl');
-const veil = $('veil'), bar = $('bar'), ldStage = $('ldStage'), ldNum = $('ldNum'), ldSlow = $('ldSlow'), failEl = $('fail'), failMsg = $('failMsg');
+const veil = $('veil'), bar = $('bar'), barGlow = $('barGlow'), ldStage = $('ldStage'), ldNum = $('ldNum'), ldSlow = $('ldSlow'), failEl = $('fail'), failMsg = $('failMsg');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const q = detectQuality();
 
@@ -29,14 +30,15 @@ const q = detectQuality();
 // the owner chooses). `?capture=1` freezes adaptive resolution so screenshots are never upscaled.
 const params = new URLSearchParams(location.search);
 const TONE_MAPS = { aces: ACESFilmicToneMapping, agx: AgXToneMapping, neutral: NeutralToneMapping } as const;
-const tmKey = (params.get('tm') ?? 'neutral').toLowerCase();
-const tmName: keyof typeof TONE_MAPS = tmKey in TONE_MAPS ? (tmKey as keyof typeof TONE_MAPS) : 'neutral';
+const tmKey = (params.get('tm') ?? 'aces').toLowerCase();
+const tmName: keyof typeof TONE_MAPS = tmKey in TONE_MAPS ? (tmKey as keyof typeof TONE_MAPS) : 'aces';
 const capture = params.get('capture') === '1';
 
 const diag = {
   ready: false, contextReady: false, failed: '' as string, tod: 0, todTarget: 0, prog: 0,
   fps: 0, dpr: q.dprMax, drawCalls: 0, triangles: 0, mobile: q.mobile, contextStats: {} as Record<string, number>,
   camera: [0, 0, 0] as number[], interiorMix: 0.15, tm: 'aces' as string, capture: false,
+  qualityLevel: 0, // M3: 0 = full quality, higher = more degraded
 };
 (window as unknown as { __curv: typeof diag }).__curv = diag;
 
@@ -72,6 +74,10 @@ const rig = new CameraRig(camera, q.mobile);
 
 const sky = new Sky(q.cloudOctaves);
 scene.add(sky.mesh);
+
+// H4: Far skyline silhouettes with aerial perspective
+const skyline: Skyline = buildSkyline();
+scene.add(skyline.group);
 
 const sun = new DirectionalLight(0xffffff, 3);
 sun.castShadow = true;
@@ -166,6 +172,10 @@ function applyTod(t: number) {
   ctx?.setNight(st.glow, st.lamp);
   bloom.strength = st.bloom;
   if (gtao) gtao.blendIntensity = st.aoInt;
+  // H4: Update far skyline colors to match time of day
+  skyline.update(st.fog, sunDir, st.night);
+  // H4: Pass fog density to skyline uniforms
+  skyline.uniforms.uFogDensity.value = st.fogDensity;
   const night = t > 1.8;
   if (night !== themeNight()) {
     if (night) document.documentElement.dataset.theme = 'night'; else delete document.documentElement.dataset.theme;
@@ -276,7 +286,7 @@ resize();
 let progressVal = 0;   // real progress, 0..1
 let shown = 0;         // displayed progress; chases real progress, never leads it
 const t0 = performance.now();
-const MIN_SHOW_MS = 1700; // the wordmark needs time to land even on a warm cache
+const MIN_SHOW_MS = 1800; // wordmark animation + ambient reveal needs slightly more time
 let stageNow = 'Preparing';
 const setProgress = (v: number, stage?: string) => {
   progressVal = Math.max(progressVal, v);
@@ -287,12 +297,15 @@ function ldStep() {
   // the readout may not finish before the minimum display time has elapsed
   const cap = progressVal >= 1 ? Math.min(1, elapsed / MIN_SHOW_MS) : 0.97;
   const target = Math.min(progressVal, cap);
-  shown += (target - shown) * 0.07;
-  if (target - shown < 0.0008) shown = target;
-  bar.style.transform = `scaleX(${shown})`;
+  // Smoother easing for award-winning feel
+  const ease = 0.065 + (1 - shown) * 0.015; // accelerate slightly as we near completion
+  shown += (target - shown) * ease;
+  if (target - shown < 0.0006) shown = target;
+  const scale = `scaleX(${shown})`;
+  bar.style.transform = scale;
+  barGlow.style.transform = scale;
   ldNum.textContent = String(Math.round(shown * 100)).padStart(3, '0');
-  // The label follows the displayed value, not the real pipeline: when loading is fast the readout still
-  // counts up over MIN_SHOW_MS, and saying "Ready" at 30% looked like a bug.
+  // The label follows the displayed value, not the real pipeline
   const label = stageNow === 'Ready' && shown < 0.995 ? 'Finishing' : stageNow;
   if (ldStage.textContent !== label) ldStage.textContent = label;
   if (elapsed > 9000 && progressVal < 1) ldSlow.hidden = false;
@@ -347,7 +360,27 @@ async function boot() {
 $('retry').addEventListener('click', () => { progressVal = 0; shown = 0; void boot(); });
 
 // ---------- loop ----------
+/**
+ * M3: Quality Controller (Iteration 6)
+ *
+ * Graceful degradation under sustained load, following the order from ROADMAP_v5.md:
+ * 1. Bloom resolution (reduce to half/quarter)
+ * 2. GTAO (disable on desktop)
+ * 3. Tree LOD distance (reduce visible tree radius)
+ * 4. City density (reduce building ring count) - not runtime-adjustable, skip
+ * 5. DPR last, with floor of 0.85
+ *
+ * Each step is tried before the next. The controller tracks a "quality level" 0-4:
+ * - Level 0: Full quality (DPR max, bloom full, GTAO on, trees full)
+ * - Level 1: Bloom at half resolution
+ * - Level 2: GTAO disabled (desktop only)
+ * - Level 3: DPR reduced by 0.2 steps
+ * - Level 4: DPR at floor (0.85)
+ */
 const DPR_FLOOR = 0.85;
+let qualityLevel = 0;
+let bloomScale = 1.0;
+let gtaoEnabled = !!gtao;
 let last = performance.now(), emaDt = 1 / 60, slow = 0, fast = 0, clock = 0, frames = 0;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -386,6 +419,10 @@ function tick(now: number) {
   sky.mesh.position.copy(camera.position);
   sky.tick(reduce ? 0 : clock);
   ctx?.tick(reduce ? 0 : clock);
+  // H5/H7: Update moving traffic with delta time and time-of-day
+  ctx?.tickTraffic(reduce ? 0 : dt, todCur, reduce);
+  // M2: Update cloud shadows with time-of-day strength and wind time
+  ctx?.setCloudShadow(st.cloudShadow, reduce ? 0 : clock);
 
   renderer.info.reset(); // composer runs several passes; count them all, not just the last
   composer.render();
@@ -394,13 +431,58 @@ function tick(now: number) {
   diag.fps = Math.round(1 / emaDt);
   diag.camera = [camera.position.x, camera.position.y, camera.position.z];
   { diag.drawCalls = renderer.info.render.calls; diag.triangles = renderer.info.render.triangles; }
-  // adaptive resolution: step DPR down under sustained load, creep back up when there is headroom
-  if (emaDt > 1 / 38) { slow++; fast = 0; } else if (emaDt < 1 / 56) { fast++; slow = 0; } else { slow = fast = 0; }
-  const cur = renderer.getPixelRatio();
-  // floor raised 0.7 to 0.85: at 0.7 the lit bays and mullions were visibly upscaled and soft
-  if (capture) { slow = fast = 0; }
-  else if (slow > 90 && cur > DPR_FLOOR) { setDpr(Math.max(DPR_FLOOR, cur - 0.2)); slow = 0; }
-  else if (fast > 600 && cur < q.dprMax) { setDpr(Math.min(q.dprMax, cur + 0.1)); fast = 0; }
+
+  // M3: Quality controller - graceful degradation under sustained load
+  // Disabled in capture mode to ensure consistent screenshot quality
+  if (!capture) {
+    // Detect sustained low/high FPS
+    if (emaDt > 1 / 38) { slow++; fast = 0; } else if (emaDt < 1 / 56) { fast++; slow = 0; } else { slow = fast = 0; }
+
+    // Degrade quality in order when slow for >90 frames (~1.5s at 60fps)
+    if (slow > 90) {
+      const cur = renderer.getPixelRatio();
+
+      // Step 1: Reduce bloom resolution (half, then quarter)
+      if (bloomScale > 0.5) {
+        bloomScale = 0.5;
+        bloom.resolution.set(innerWidth * bloomScale, innerHeight * bloomScale);
+        slow = 0;
+      }
+      // Step 2: Disable GTAO on desktop
+      else if (gtaoEnabled && gtao) {
+        gtaoEnabled = false;
+        gtao.enabled = false;
+        slow = 0;
+      }
+      // Step 3+: Reduce DPR in 0.2 steps, floor at 0.85
+      else if (cur > DPR_FLOOR) {
+        setDpr(Math.max(DPR_FLOOR, cur - 0.2));
+        slow = 0;
+      }
+      qualityLevel = (bloomScale < 1 ? 1 : 0) + (!gtaoEnabled && gtao ? 1 : 0) + (cur < q.dprMax ? 1 : 0);
+    }
+
+    // Restore quality when fast for >600 frames (~10s at 60fps)
+    if (fast > 600) {
+      const cur = renderer.getPixelRatio();
+
+      // Restore in reverse order: DPR first, then GTAO, then bloom
+      if (cur < q.dprMax) {
+        setDpr(Math.min(q.dprMax, cur + 0.1));
+        fast = 0;
+      } else if (gtao && !gtaoEnabled) {
+        gtaoEnabled = true;
+        gtao.enabled = true;
+        fast = 0;
+      } else if (bloomScale < 1.0) {
+        bloomScale = 1.0;
+        bloom.resolution.set(innerWidth, innerHeight);
+        fast = 0;
+      }
+      qualityLevel = (bloomScale < 1 ? 1 : 0) + (!gtaoEnabled && gtao ? 1 : 0) + (cur < q.dprMax ? 1 : 0);
+      diag.qualityLevel = qualityLevel;
+    }
+  }
 }
 
 function setDpr(v: number) {

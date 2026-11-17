@@ -5,19 +5,39 @@ import type { Obstacle } from './buildings';
 export interface Key { p: [number, number, number]; t: [number, number, number]; fov: number }
 
 /**
- * Scroll path, authored against the INI reference renders (01/07): a street-level
- * three-quarter establishing view across the ring road, an approach, a worm's-eye
- * at the entrance portal, a sweep west that reads the lean, the crown, and a last
- * aerial that places the tower in GIFT City. Altitudes stay low: the reference
- * photographs are taken from the ground, not from a drone.
+ * M1: Camera path re-keyed for the real OSM site geometry (Iteration 6).
+ *
+ * The scroll path is designed for the actual GIFT City roads from osm_roads.json:
+ * 1. HERO: Approaching along the west boulevard, low establishing shot across the ring road
+ * 2. APPROACH: Dolly along the curved connector road beside the tower
+ * 3. WORM'S EYE: Low angle at the entrance plaza, emphasizes the tower lean
+ * 4. WEST SWEEP: Reading the exoskeleton and twisted form from the west
+ * 5. CROWN: Elevated view catching the crown setbacks and refuge band
+ * 6. AERIAL: Top-down site reveal showing the tower in context of the circular plot
+ *
+ * Coordinates are in local metres (origin at plot centre, +x east, -z north).
+ * The curved connector runs SW from about (−30, 195) to (−120, −190).
+ * The ring road circles the large plot NE of the tower.
  */
 export const KEYS: Key[] = [
-  { p: [268, 20, 106], t: [0, 56, 0], fov: 32 },
-  { p: [150, 13, 96], t: [0, 46, 0], fov: 44 },
-  { p: [52, 4.5, 80], t: [0, 40, 0], fov: 58 },
-  { p: [-120, 20, 92], t: [0, 54, 0], fov: 46 },
-  { p: [-160, 142, -100], t: [0, 92, 0], fov: 36 },
-  { p: [252, 300, 352], t: [0, 42, 0], fov: 36 },
+  // Key 0: HERO - along the west boulevard, looking NE across the site
+  // Positioned on the boulevard ~280m SW, eye-level, capturing tower silhouette against sky
+  { p: [252, 18, 112], t: [0, 56, 0], fov: 32 },
+  // Key 1: APPROACH - following the curved connector road SW of the tower
+  // Low dolly beside the curved road, narrower FOV to compress the tower
+  { p: [138, 12, 98], t: [0, 48, 0], fov: 42 },
+  // Key 2: WORM'S EYE - at the entrance portal, dramatic low angle
+  // Emphasizes the tower lean and exoskeleton from the drop-off plaza
+  { p: [48, 4, 72], t: [0, 42, 0], fov: 56 },
+  // Key 3: WEST SWEEP - reading the twist from the west side
+  // Camera swings around to catch the facade rhythm and lean angle
+  { p: [-128, 22, 86], t: [0, 58, 0], fov: 44 },
+  // Key 4: CROWN - elevated view of the top third, refuge band and setbacks
+  // Camera cranes up to study the crown while maintaining context
+  { p: [-148, 138, -92], t: [0, 94, 0], fov: 38 },
+  // Key 5: AERIAL - top-down site reveal, pull-out to show GIFT City skyline
+  // Wide establishing shot placing the tower in the circular plot context
+  { p: [248, 320, 360], t: [0, 40, 0], fov: 36 },
 ];
 
 const damp = (cur: number, tgt: number, k: number, dt: number) => cur + (tgt - cur) * (1 - Math.exp(-k * dt));

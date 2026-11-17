@@ -25,12 +25,17 @@ import type { Obstacle } from './buildings';
 
 interface Lobe { x: number; y: number; z: number; r: number; flat: number }
 
+/**
+ * V5: Desaturated foliage palette for architectural realism.
+ * Reference: Real subcontinental street trees read olive/khaki, not grass-green.
+ * The previous palette (#5b7e38 mid, #93b05a hi) was too saturated/vibrant.
+ */
 const TRUNK_A = new Color('#5a4c3e');
 const TRUNK_B = new Color('#3a3128');
-const LEAF_DARK = new Color('#34492a');
-const LEAF_MID = new Color('#5b7e38');
-const LEAF_HI = new Color('#93b05a');
-const FLOWER = [new Color('#d9719f'), new Color('#e58bb2'), new Color('#c24f86')];
+const LEAF_DARK = new Color('#3a4532');   // deeper olive-grey
+const LEAF_MID = new Color('#566b48');    // muted olive (was #5b7e38)
+const LEAF_HI = new Color('#7a9060');     // desaturated sage (was #93b05a)
+// V5: Flowering trees removed - pink masses were jarring and unrealistic
 
 function h31(x: number, y: number, z: number) {
   const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
@@ -126,14 +131,17 @@ function frondGeo(base: Vector3, az: number, len: number, droop: number, width: 
   return g;
 }
 
-type Kind = 'rain' | 'neem' | 'flower' | 'column' | 'palm';
-interface KindCfg { trunkH: number; trunkR: number; limbs: number; elev: number; len: number; clusterR: number; flat: number; pal: (R: () => number) => Pal }
+/**
+ * V5: Simplified to 4 species - rain tree, neem, conifer, palm.
+ * Flowering trees (bougainvillea-like pink masses) removed - they created
+ * jarring color contrast that undermined architectural realism.
+ */
+type Kind = 'rain' | 'neem' | 'column' | 'palm';
+interface KindCfg { trunkH: number; trunkR: number; limbs: number; elev: number; len: number; clusterR: number; flat: number; pal: () => Pal }
 
 const KINDS: Record<Kind, KindCfg> = {
   rain:   { trunkH: 5.0, trunkR: 0.40, limbs: 6, elev: 0.38, len: 6.2, clusterR: 2.0, flat: 0.68, pal: () => GREEN },
   neem:   { trunkH: 3.8, trunkR: 0.30, limbs: 6, elev: 0.85, len: 3.9, clusterR: 1.65, flat: 0.88, pal: () => GREEN },
-  flower: { trunkH: 3.3, trunkR: 0.26, limbs: 5, elev: 0.8, len: 3.4, clusterR: 1.55, flat: 0.8,
-    pal: (R) => R() < 0.62 ? { dark: FLOWER[2], mid: FLOWER[0], hi: FLOWER[1] } : GREEN },
   column: { trunkH: 1.6, trunkR: 0.24, limbs: 5, elev: 1.38, len: 3.2, clusterR: 1.25, flat: 1.45, pal: () => GREEN },
   palm:   { trunkH: 9.5, trunkR: 0.26, limbs: 0, elev: 0, len: 0, clusterR: 0, flat: 1, pal: () => GREEN },
 };
@@ -179,7 +187,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2): { geo: BufferGeometr
   const top = new Vector3(lean * 0.55, th, lean * 0.25);
   parts.push(woodGeo(new Vector3(0, 0, 0), mid, cfg.trunkR * 1.15, cfg.trunkR * 0.8, sides, 0));
   parts.push(woodGeo(mid, top, cfg.trunkR * 0.8, cfg.trunkR * 0.58, sides, 0.1));
-  const pal = cfg.pal(R);
+  const pal = cfg.pal();
   let ci = 0;
   const cluster = (x: number, y: number, z: number, r: number, ps: Pal = pal) => {
     const l: Lobe = { x, y, z, r, flat: cfg.flat * (0.9 + R() * 0.2) };
@@ -194,7 +202,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2): { geo: BufferGeometr
     const dir = new Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     const end = top.clone().addScaledVector(dir, L);
     parts.push(woodGeo(top, end, cfg.trunkR * 0.5, cfg.trunkR * 0.2, Math.max(3, sides - 2), 0.4));
-    const ps = cfg.pal(R);
+    const ps = cfg.pal();
     cluster(end.x, end.y, end.z, cfg.clusterR * (0.85 + R() * 0.4), ps);
     if (lod < 2) {
       const f = top.clone().addScaledVector(dir, L * 0.55);
@@ -279,12 +287,15 @@ interface SpeciesLod { geo: BufferGeometry; fringe: BufferGeometry | null }
 interface Species { name: Kind; weight: number; lods: [SpeciesLod, SpeciesLod, SpeciesLod]; doubleSided: boolean }
 
 function makeSpecies(): Species[] {
+  /**
+   * V5: Rebalanced species distribution without flowering trees.
+   * Rain trees and neem dominate (as in real GIFT City), with accent conifers and palms.
+   */
   const defs: { kind: Kind; weight: number; seed: number }[] = [
-    { kind: 'rain', weight: 0.17, seed: 1 }, { kind: 'rain', weight: 0.14, seed: 2 },
-    { kind: 'neem', weight: 0.12, seed: 3 }, { kind: 'neem', weight: 0.1, seed: 4 },
-    { kind: 'flower', weight: 0.1, seed: 5 }, { kind: 'flower', weight: 0.07, seed: 6 },
+    { kind: 'rain', weight: 0.24, seed: 1 }, { kind: 'rain', weight: 0.18, seed: 2 },
+    { kind: 'neem', weight: 0.18, seed: 3 }, { kind: 'neem', weight: 0.14, seed: 4 },
     { kind: 'column', weight: 0.08, seed: 7 },
-    { kind: 'palm', weight: 0.12, seed: 8 }, { kind: 'palm', weight: 0.1, seed: 9 },
+    { kind: 'palm', weight: 0.10, seed: 8 }, { kind: 'palm', weight: 0.08, seed: 9 },
   ];
   return defs.map((d) => ({
     name: d.kind, weight: d.weight, doubleSided: false,
@@ -405,6 +416,19 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
   const m4 = new Matrix4();
   const col = new Color();
 
+  /**
+   * H6: Tree wind with position-based phase and height-squared amplitude.
+   *
+   * Each tree gets a unique sway phase from its instance position, so there's no
+   * synchronized waving across the scene. Frequency varies 0.3-0.8 Hz per tree.
+   * Amplitude scales with height squared - taller parts sway more, matching real
+   * tree physics where the top of a canopy moves much more than the base.
+   *
+   * Wind parameters:
+   * - Base amplitude: 0.05-0.15m at canopy height
+   * - Frequency: 0.3-0.8 Hz per tree (derived from position hash)
+   * - Height weighting: smoothstep from trunk to canopy, then squared
+   */
   const swayMat = () => {
     const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0 });
     m.onBeforeCompile = (sh) => {
@@ -426,18 +450,44 @@ diffuseColor.rgb *= 0.50 + 0.50 * cl;
 float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.82, 0.90, 1.08), uNight * 0.72);`);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vOP;')
+        .replace('#include <common>', `#include <common>
+uniform float uTime;
+varying vec3 vOP;
+
+// H6: Hash function for per-tree frequency variation
+float treeHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
+  // H6: Position-based wind with height-squared amplitude
   #ifdef USE_INSTANCING
     vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
   #else
     vec3 ip = vec3(0.0);
   #endif
   vOP = position;
-  float amt = smoothstep(3.5, 11.0, position.y) * 0.13;
-  transformed.x += sin(uTime * 1.1 + ip.x * 0.37 + ip.z * 0.21) * amt;
-  transformed.z += cos(uTime * 0.92 + ip.z * 0.29 + ip.x * 0.17) * amt * 0.8;
+
+  // Per-tree frequency variation: 0.3-0.8 Hz (1.88-5.03 rad/s)
+  float freqHash = treeHash(ip.xz * 0.1);
+  float freq = 1.88 + freqHash * 3.15;
+
+  // Phase offset from position - no synchronization between trees
+  float phaseX = ip.x * 0.37 + ip.z * 0.21 + freqHash * 6.28;
+  float phaseZ = ip.z * 0.29 + ip.x * 0.17 + (1.0 - freqHash) * 6.28;
+
+  // Height-based amplitude: smoothstep from trunk (3.5m) to canopy (11m)
+  float heightFactor = smoothstep(3.5, 11.0, position.y);
+  // Square the height factor for realistic physics (top moves much more)
+  float heightSq = heightFactor * heightFactor;
+
+  // Base amplitude 0.05-0.15m, scaled by height squared
+  float baseAmp = 0.05 + freqHash * 0.10;
+  float amt = heightSq * baseAmp;
+
+  // Apply wind displacement
+  transformed.x += sin(uTime * freq + phaseX) * amt;
+  transformed.z += cos(uTime * freq * 0.83 + phaseZ) * amt * 0.8;
 }`);
     };
     mats.push(m);

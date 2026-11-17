@@ -7,6 +7,12 @@ export interface TodState {
   zenith: Color; horizon: Color; cloudLit: Color; cloudShade: Color;
   cover: number; stars: number; glow: number; lamp: number; envInt: number; disc: number;
   night: number; bloom: number; aoInt: number; facadeWash: Color; washInt: number;
+  /** H4: High-altitude cirrus cloud coverage (0-1). */
+  cirrus: number;
+  /** M2: Cloud shadow strength for ground/buildings (0-1). Daytime only. */
+  cloudShadow: number;
+  /** H7: Traffic density factor (0-1). 1.0 at day, 0.3 at night. */
+  trafficDensity: number;
 }
 
 type Spec = {
@@ -16,6 +22,12 @@ type Spec = {
   zenith: string; horizon: string; cloudLit: string; cloudShade: string;
   cover: number; stars: number; glow: number; lamp: number; envInt: number; disc: number;
   night: number; bloom: number; aoInt: number; facadeWash: string; washInt: number;
+  /** H4: High-altitude cirrus cloud coverage (0-1). */
+  cirrus: number;
+  /** M2: Cloud shadow strength (0-1). */
+  cloudShadow: number;
+  /** H7: Traffic density (0-1). */
+  trafficDensity: number;
 };
 
 /**
@@ -31,6 +43,10 @@ type Spec = {
  *
  * `washInt` drives the architectural uplighting on the white exoskeleton. In the
  * night reference the frame is washed warm-white from below; it is not emissive.
+ *
+ * H4: `cirrus` controls high-altitude wispy cloud coverage.
+ * M2: `cloudShadow` controls ground/building cloud shadow strength (daytime only).
+ * H7: `trafficDensity` controls how many cars are visible (busy day, sparse night).
  */
 const SPECS: Spec[] = [
   {
@@ -40,6 +56,7 @@ const SPECS: Spec[] = [
     zenith: '#2468bd', horizon: '#b6cde8', cloudLit: '#ffffff', cloudShade: '#aab8c9',
     cover: 0.44, stars: 0, glow: 0, lamp: 0, envInt: 1.0, disc: 1, night: 0,
     bloom: 0.1, aoInt: 1.0, facadeWash: '#ffe9c8', washInt: 0,
+    cirrus: 0.55, cloudShadow: 0.22, trafficDensity: 1.0,  // H4, M2, H7: busy daytime
   },
   {
     sunAz: 276, sunEl: 6.5, sunColor: '#ffb066', sunInt: 5.4,
@@ -48,6 +65,7 @@ const SPECS: Spec[] = [
     zenith: '#4c7ab6', horizon: '#f7d3a6', cloudLit: '#ffd4a4', cloudShade: '#8d8098',
     cover: 0.5, stars: 0, glow: 0.12, lamp: 0.25, envInt: 0.95, disc: 1, night: 0.25,
     bloom: 0.22, aoInt: 0.9, facadeWash: '#ffe2bb', washInt: 0.1,
+    cirrus: 0.65, cloudShadow: 0.18, trafficDensity: 0.85,  // H4, M2, H7: golden hour still busy
   },
   {
     sunAz: 291, sunEl: 1.2, sunColor: '#d08a50', sunInt: 0.7,
@@ -56,6 +74,7 @@ const SPECS: Spec[] = [
     zenith: '#0c3aa6', horizon: '#5d9ad8', cloudLit: '#7f9ad0', cloudShade: '#2a3f86',
     cover: 0.42, stars: 0.25, glow: 0.78, lamp: 0.85, envInt: 0.85, disc: 0.0, night: 0.7,
     bloom: 0.34, aoInt: 0.7, facadeWash: '#ffe0b8', washInt: 0.32,
+    cirrus: 0.45, cloudShadow: 0.06, trafficDensity: 0.55,  // H4, M2, H7: blue hour winding down
   },
   {
     sunAz: 104, sunEl: 34, sunColor: '#8aa0e0', sunInt: 0.2,
@@ -64,6 +83,7 @@ const SPECS: Spec[] = [
     zenith: '#0e2272', horizon: '#3e4a96', cloudLit: '#5470b4', cloudShade: '#142456',
     cover: 0.4, stars: 0.35, glow: 1, lamp: 1, envInt: 0.75, disc: 0.0, night: 1,
     bloom: 0.38, aoInt: 0.55, facadeWash: '#ffe0b8', washInt: 0.5,
+    cirrus: 0.35, cloudShadow: 0.0, trafficDensity: 0.3,  // H4, M2, H7: sparse night traffic
   },
 ];
 
@@ -81,7 +101,7 @@ export const TM_GAIN: Record<string, { day: number; night: number }> = {
   neutral: { day: 1.3, night: 1.4 },
 };
 
-const NUM: (keyof Spec)[] = ['sunAz', 'sunEl', 'sunInt', 'hemiInt', 'fogDensity', 'exposure', 'cover', 'stars', 'glow', 'lamp', 'envInt', 'disc', 'night', 'bloom', 'aoInt', 'washInt'];
+const NUM: (keyof Spec)[] = ['sunAz', 'sunEl', 'sunInt', 'hemiInt', 'fogDensity', 'exposure', 'cover', 'stars', 'glow', 'lamp', 'envInt', 'disc', 'night', 'bloom', 'aoInt', 'washInt', 'cirrus', 'cloudShadow', 'trafficDensity'];
 const COL: (keyof Spec)[] = ['sunColor', 'hemiSky', 'hemiGround', 'fog', 'zenith', 'horizon', 'cloudLit', 'cloudShade', 'facadeWash'];
 
 const parsed = SPECS.map((s) => {
@@ -109,4 +129,26 @@ export function sampleTod(t: number, out: TodState): TodState {
   for (const k of NUM) rec[k as string] = (a[k] as number) + ((b[k] as number) - (a[k] as number)) * s;
   for (const k of COL) (rec[k as string] as Color).lerpColors(parsed[i][k as string], parsed[i + 1][k as string], s);
   return out;
+}
+
+/**
+ * H7: Convert continuous timeOfDay scalar (0-1) to keyframe index (0-3).
+ *
+ * 0.0 = daylight (keyframe 0)
+ * 0.33 = golden hour (keyframe 1)
+ * 0.67 = blue hour (keyframe 2)
+ * 1.0 = night (keyframe 3)
+ *
+ * This allows motion systems (traffic, clouds) to use a continuous clock
+ * while the UI keeps the 4 radio buttons as discrete presets.
+ */
+export function timeOfDayToKeyframe(t: number): number {
+  return Math.max(0, Math.min(TOD_COUNT - 1, t * (TOD_COUNT - 1)));
+}
+
+/**
+ * H7: Convert keyframe index (0-3) back to continuous timeOfDay (0-1).
+ */
+export function keyframeToTimeOfDay(k: number): number {
+  return k / (TOD_COUNT - 1);
 }

@@ -1,15 +1,19 @@
 import {
-  BoxGeometry, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial,
+  BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial,
 } from 'three';
-import { blockKind, blockRect, hash2, rng } from './ground';
+import { blockKind, blockRect, hash2, rng, useLegacyGrid } from './ground';
+import { buildLandmarks, LANDMARKS, placeAtBearing, type LandmarkSet } from './site/landmarks';
 
 export interface Obstacle { x0: number; x1: number; z0: number; z1: number; h: number }
 
 export interface BuildingSet {
+  group: Group;
   mesh: InstancedMesh;
   obstacles: Obstacle[];
   uniforms: { uGlow: { value: number }; uLit: { value: number }; uNight: { value: number } };
   footprints: Obstacle[];
+  landmarks: LandmarkSet | null;
+  stats: { proceduralTris: number; landmarkTris: number; totalDrawCalls: number };
   dispose(): void;
 }
 
@@ -33,6 +37,18 @@ const WALLS = [
   '#a58a6d', '#8d7152', // bronze / terracotta
 ];
 
+/**
+ * Check if a position is near a real landmark (to avoid overlap).
+ */
+function isNearLandmark(x: number, z: number, margin = 80): boolean {
+  for (const lm of LANDMARKS) {
+    const pos = placeAtBearing(lm.bearing, lm.distance);
+    const dist = Math.hypot(x - pos.x, z - pos.z);
+    if (dist < margin) return true;
+  }
+  return false;
+}
+
 interface Box { x: number; z: number; w: number; d: number; h: number; y: number; style: number; tint: Color; ry: number }
 
 /**
@@ -54,6 +70,10 @@ export function buildBuildings(rings: number): BuildingSet {
       const R = rng(Math.floor(hash2(j, k) * 1e9));
       const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
       const dist = Math.hypot(cx, cz);
+
+      // Skip blocks that overlap with real landmarks (H1)
+      if (!useLegacyGrid && isNearLandmark(cx, cz, 90)) continue;
+
       const bw = b.x1 - b.x0 - 20, bd = b.z1 - b.z0 - 20;
       const n = kind === 'low' ? 1 : R() < 0.5 ? 2 : 1;
 
@@ -148,6 +168,26 @@ export function buildBuildings(rings: number): BuildingSet {
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
 
+  // Build real landmarks (H1) - only for real site geometry, not legacy grid
+  let landmarkSet: LandmarkSet | null = null;
+  let landmarkTris = 0;
+  if (!useLegacyGrid) {
+    landmarkSet = buildLandmarks();
+    landmarkTris = landmarkSet.triangleCount;
+  }
+
+  // Create a group to hold both procedural and landmark geometry
+  const group = new Group();
+  group.name = 'GIFT_City_buildings';
+  group.add(mesh);
+  if (landmarkSet) {
+    group.add(landmarkSet.group);
+  }
+
+  // Calculate stats
+  const proceduralTris = count * 12; // each box has 12 triangles
+  const drawCalls = 1 + (landmarkSet ? 4 : 0); // 1 for instanced mesh + up to 4 for landmark materials
+
   const uniforms = { uGlow: { value: 0 }, uLit: { value: 0.1 }, uNight: { value: 0 } };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = uniforms.uGlow;
@@ -239,7 +279,22 @@ if (vInfo.y > 0.5 && gmask > 0.45) {
   };
 
   return {
-    mesh, obstacles: footprints, footprints, uniforms,
-    dispose() { geo.dispose(); mat.dispose(); mesh.dispose(); },
+    group,
+    mesh,
+    obstacles: footprints,
+    footprints,
+    uniforms,
+    landmarks: landmarkSet,
+    stats: {
+      proceduralTris: proceduralTris,
+      landmarkTris: landmarkTris,
+      totalDrawCalls: drawCalls,
+    },
+    dispose() {
+      geo.dispose();
+      mat.dispose();
+      mesh.dispose();
+      landmarkSet?.dispose();
+    },
   };
 }

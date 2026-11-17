@@ -1,0 +1,177 @@
+{
+  "_attribution": "Road geometry derived from OpenStreetMap contributors, ODbL license. Data timestamp 2026-11-12T15:47Z. Thinned to ~10 points per way.",
+  "_source": "RESEARCH_v5.md section 2.6",
+  "_note": "Coordinates are WGS84 [lat, lon]. Convert to local metres using geo.ts",
+  
+  "roads": {
+    "curved_road_west": {
+      "osm_way": 1372264025,
+      "name": "Curved connector road (west)",
+      "width_m": 10,
+      "coords": [
+        [23.157385, 72.687741],
+        [23.159146, 72.688647],
+        [23.159564, 72.688862],
+        [23.159775, 72.689218]
+      ]
+    },
+    "curved_road_sw": {
+      "osm_way": 1372123211,
+      "name": "Curved connector road (southwest)",
+      "width_m": 10,
+      "coords": [
+        [23.159146, 72.688647],
+        [23.158882, 72.688733],
+        [23.158666, 72.688871],
+        [23.158515, 72.689046]
+      ]
+    },
+    "circle_ring": {
+      "osm_way": 1372123201,
+      "name": "Ring road of large circular plot",
+      "width_m": 11,
+      "coords": [
+        [23.159775, 72.689218],
+        [23.159711, 72.690016],
+        [23.160096, 72.691104],
+        [23.160681, 72.691680],
+        [23.161838, 72.691983],
+        [23.162809, 72.687979],
+        [23.161746, 72.687622],
+        [23.160406, 72.688144],
+        [23.159775, 72.689218]
+      ]
+    },
+    "service_road_east": {
+      "osm_way": 755762076,
+      "name": "North-south service road (east)",
+      "width_m": 11,
+      "coords": [
+        [23.159968, 72.689847],
+        [23.159711, 72.689834],
+        [23.158554, 72.689793],
+        [23.158355, 72.689797]
+      ]
+    },
+    "south_loop_a": {
+      "osm_way": 386478219,
+      "name": "South loop (GIFT City Road, east part)",
+      "width_m": 11,
+      "coords": [
+        [23.156369, 72.687378],
+        [23.158293, 72.688385],
+        [23.158499, 72.688723],
+        [23.158470, 72.689323],
+        [23.158463, 72.690208],
+        [23.158620, 72.690934],
+        [23.158917, 72.691622],
+        [23.159399, 72.692266],
+        [23.160525, 72.693074]
+      ]
+    },
+    "south_loop_b": {
+      "osm_way": 386478221,
+      "name": "South loop (other way)",
+      "width_m": 11,
+      "coords": [
+        [23.160709, 72.693238],
+        [23.159560, 72.692564],
+        [23.158981, 72.691890],
+        [23.158600, 72.691158],
+        [23.158377, 72.690261],
+        [23.158410, 72.689099],
+        [23.158386, 72.688670],
+        [23.158159, 72.688397],
+        [23.156012, 72.687303]
+      ]
+    },
+    "boulevard_west": {
+      "osm_way": 734317820,
+      "name": "Main boulevard (west carriageway)",
+      "width_m": 12,
+      "coords": [
+        [23.157242, 72.687318],
+        [23.157535, 72.687428],
+        [23.158028, 72.687492],
+        [23.158474, 72.687447],
+        [23.158908, 72.687292],
+        [23.159801, 72.686846],
+        [23.161134, 72.686172],
+        [23.161637, 72.685928]
+      ]
+    },
+    "boulevard_east": {
+      "osm_way": 734317821,
+      "name": "Main boulevard (east carriageway)",
+      "width_m": 12,
+      "coords": [
+        [23.161603, 72.686239],
+        [23.160523, 72.686810],
+        [23.159291, 72.687432],
+        [23.158730, 72.687706],
+        [23.158151, 72.687851],
+        [23.157599, 72.687803],
+        [23.157039, 72.687588],
+        [23.156051, 72.687094]
+      ]
+    },
+    "boulevard_outer_west": {
+      "osm_way": 745163956,
+      "name": "Boulevard outer west",
+      "width_m": 10,
+      "coords": [
+        [23.156685, 72.686680],
+        [23.157671, 72.687102],
+        [23.158091, 72.687130],
+        [23.158507, 72.687056],
+        [23.159142, 72.686758],
+        [23.159898, 72.686364],
+        [23.160968, 72.685805]
+      ]
+    },
+    "underpass_construction": {
+      "osm_way": 1384553551,
+      "name": "Road underpass (under construction)",
+      "width_m": 8,
+      "coords": [
+        [23.156455, 72.686813],
+        [23.157126, 72.687140],
+        [23.158662, 72.688133],
+        [23.158852, 72.688256],
+        [23.159809, 72.688766]
+      ]
+    }
+  },
+  
+  "landmarks": {
+    "gift_city_metro": {
+      "osm_node": 12196641357,
+      "name": "GIFT City Metro Station",
+      "coords": [23.153355, 72.685554],
+      "distance_m": 753,
+      "bearing_deg": 210
+    },
+    "jns_school": {
+      "osm_way": 922077120,
+      "name": "JNS School (Block 40-A)",
+      "bearing_deg": 22,
+      "distance_m": 165
+    },
+    "large_circle": {
+      "name": "Large circular plot (possibly Central Park)",
+      "bearing_deg": 11,
+      "distance_m": 283
+    }
+  },
+  
+  "plot_37c": {
+    "shape": "semicircle_west",
+    "radius_m": 52,
+    "area_sqm": 4316,
+    "curved_facade_facing": "west",
+    "straight_edge": "east",
+    "drop_off": "east",
+    "registry_height_m": 116.22,
+    "model_height_m": 121.5
+  }
+}

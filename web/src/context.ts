@@ -8,13 +8,27 @@ import { buildBuildings, type BuildingSet, type Obstacle } from './buildings';
 import { buildGround, GRID, roadX, roadZ, type Ground } from './ground';
 import { buildTrees, type Trees } from './trees';
 import { buildProps, type Props } from './props';
+import { buildTraffic, type Traffic } from './traffic';
 
 export interface Context {
   group: Group;
   obstacles: Obstacle[];
   setNight(glow: number, lamp: number): void;
+  /** M2: Update cloud shadow strength and time. */
+  setCloudShadow(strength: number, time: number): void;
+  /** H5/H7: Update traffic with delta time and time-of-day index. */
+  tickTraffic(dt: number, timeOfDay: number, reducedMotion: boolean): void;
   tick(t: number): void;
-  stats: { trees: number; buildings: number; lamps: number; cars: number; furniture: number; flowerBlobs: number };
+  stats: {
+    trees: number;
+    buildings: number;
+    lamps: number;
+    cars: number;
+    furniture: number;
+    flowerBlobs: number;
+    landmarkTris: number;
+    proceduralTris: number;
+  };
   dispose(): void;
 }
 
@@ -41,7 +55,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
 
   onStep?.('buildings');
   const buildings: BuildingSet = buildBuildings(q.buildingRings);
-  group.add(buildings.mesh);
+  group.add(buildings.group);
   await frame();
 
   onStep?.('trees');
@@ -52,6 +66,12 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   onStep?.('props');
   const props: Props = buildProps(q.mobile, buildings.footprints);
   group.add(props.group);
+  await frame();
+
+  // H5: Build moving traffic
+  onStep?.('traffic');
+  const traffic: Traffic = buildTraffic(q.mobile, buildings.footprints);
+  group.add(traffic.group);
   await frame();
 
   // street lamps and light pools
@@ -109,18 +129,35 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   return {
     group,
     obstacles: buildings.obstacles,
-    stats: { trees: trees.count, buildings: buildings.mesh.count, lamps: lampCount, ...props.stats },
+    stats: {
+      trees: trees.count,
+      buildings: buildings.mesh.count,
+      lamps: lampCount,
+      landmarkTris: buildings.stats.landmarkTris,
+      proceduralTris: buildings.stats.proceduralTris,
+      ...props.stats,
+      cars: props.stats.cars + traffic.stats.cars,  // H5: Include moving traffic count
+    },
     setNight(glow, lamp) {
       buildings.uniforms.uGlow.value = glow;
       buildings.uniforms.uNight.value = glow;
       trees.setNight(glow);
       props.setNight(lamp);
+      traffic.setNight(lamp);  // H5: Update traffic lights
       headMat.color.copy(lampBase).multiplyScalar(0.25 + lamp * 0.5);
       poolMat.opacity = lamp * 0.30;
     },
+    /** M2: Update cloud shadow on ground layers. */
+    setCloudShadow(strength: number, time: number) {
+      ground.setCloudShadow(strength, time);
+    },
+    /** H5/H7: Update traffic with delta time and time-of-day index. */
+    tickTraffic(dt: number, timeOfDay: number, reducedMotion: boolean) {
+      traffic.tick(dt, timeOfDay, reducedMotion);
+    },
     tick(t) { trees.tick(t); },
     dispose() {
-      ground.dispose(); buildings.dispose(); trees.dispose(); props.dispose();
+      ground.dispose(); buildings.dispose(); trees.dispose(); props.dispose(); traffic.dispose();
       headMat.dispose(); poolMat.dispose(); disposables.forEach((d) => d.dispose());
     },
   };

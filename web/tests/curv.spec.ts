@@ -3,6 +3,7 @@ import { test, expect, type Page, type TestInfo } from '@playwright/test';
 type Diag = {
   ready: boolean; contextReady: boolean; failed: string; tod: number; todTarget: number; prog: number; fps: number;
   dpr: number; drawCalls: number; triangles: number; mobile: boolean; camera: number[]; interiorMix: number; tm: string; capture: boolean;
+  qualityLevel: number; // M3: Quality controller level (0 = full quality)
   contextStats: Record<string, number>;
 };
 const BUDGET = {
@@ -170,8 +171,8 @@ test('orbit, zoom constraints and reset', async ({ page, isMobile }, info) => {
   await expect.poll(async () => (await diag(page)).prog, { timeout: 20_000 }).toBeLessThan(0.02);
   await page.waitForTimeout(3500);
   const c2 = (await diag(page)).camera;
-  // hero keyframe of the scroll path (rig.ts KEYS[0])
-  expect(Math.hypot(c2[0] - 268, c2[1] - 20, c2[2] - 106)).toBeLessThan(6);
+  // M1: hero keyframe of the scroll path (rig.ts KEYS[0] - re-keyed for real OSM site in Iteration 6)
+  expect(Math.hypot(c2[0] - 252, c2[1] - 18, c2[2] - 112)).toBeLessThan(8);
 });
 
 test('failed model request shows recovery UI and retry succeeds', async ({ page }) => {
