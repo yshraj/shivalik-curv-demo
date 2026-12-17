@@ -72,3 +72,8 @@ web/dist-dev/
 
 web/dist-baseline/
 web/dist-new/
+
+# Copyrighted reference images (do not redistribute)
+research/references/
+research/realestate_3d_refs/
+REAL_ESTATE_3D_REVERSE_ENGINEERING.md
