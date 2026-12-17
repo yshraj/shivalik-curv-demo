@@ -145,6 +145,12 @@ body {
   text-transform: uppercase; color: var(--ink); mix-blend-mode: normal; transition: color 1.2s;
 }
 #mark b { font-weight: 600; margin-left: .35em; }
+/* ODbL attribution for the OSM-derived roads, plots and footprints */
+#credit {
+  position: fixed; top: 42px; left: 24px; z-index: 10; font-size: 10px; letter-spacing: .02em;
+  color: var(--ink); opacity: .55; transition: color 1.2s;
+}
+#credit a { color: inherit; }
 #ui {
   position: fixed; left: 0; right: 0; bottom: calc(22px + var(--safe-b)); z-index: 10;
   display: flex; justify-content: center; align-items: center; pointer-events: none; padding: 0 16px;
@@ -187,6 +193,7 @@ body {
 #retry { color: #0a0a0a; background: #f2f2ee; padding: 10px 22px; }
 @media (max-width: 640px) {
   #mark { top: 16px; left: 16px; font-size: 12px; }
+  #credit { top: 34px; left: 16px; font-size: 9px; }
   #reset { right: 16px; bottom: auto; top: 12px; padding: 8px 14px; }
   #tod button { padding: 9px 14px; }
 }
