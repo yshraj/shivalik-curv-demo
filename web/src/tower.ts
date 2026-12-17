@@ -4,6 +4,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { TOWER } from './config';
+import { mark } from './perf';
 
 export interface Tower {
   group: Group;
@@ -20,33 +21,69 @@ const DRACO_PATH = `${import.meta.env.BASE_URL}draco/`;
 // worker's own wasm fetch, which shows up as a failed request in the console.
 let draco: DRACOLoader | null = null;
 const getDraco = () => (draco ??= new DRACOLoader().setDecoderPath(DRACO_PATH));
-
-function loadOnce(onProgress: (f: number) => void) {
-  const loader = new GLTFLoader().setDRACOLoader(getDraco());
-  return new Promise<Group>((resolve, reject) => {
-    loader.load(
-      GLB_URL,
-      (g) => resolve(g.scene),
-      (e) => { if (e.lengthComputable && e.total) onProgress(e.loaded / e.total); },
-      (err) => reject(err),
-    );
-  });
+/** Start fetching the decoder script and wasm now, so they arrive while the model is still downloading. */
+export function warmDecoder() { getDraco().preload(); }
+interface Prefetch { p: Promise<Response>; abort(): void }
+/** The model request started by the inline script in index.html. It can be taken only once. */
+function takePrefetch(): Promise<Response> | null {
+  const w = window as unknown as { __curvGlb?: Prefetch };
+  const pf = w.__curvGlb;
+  w.__curvGlb = undefined;
+  return pf ? pf.p : null;
 }
-
-/** Load with bounded retries and backoff. Rejects after the last attempt so the UI can offer a manual retry. */
-export async function loadTower(onProgress: (f: number) => void, attempts = 3): Promise<Tower> {
+/** Download with byte progress. Reads the body stream so progress is real, not interpolated. */
+async function download(onProgress: (f: number) => void, signal: AbortSignal | undefined, early: Promise<Response> | null): Promise<ArrayBuffer> {
+  let res: Response;
+  try { res = early ? await early : await fetch(GLB_URL, { signal }); } catch (e) { if (signal?.aborted) throw e; res = await fetch(GLB_URL, { signal }); }
+  if (!res.ok) throw new Error(`curv.glb ${res.status}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  if (!res.body) { const b = await res.arrayBuffer(); onProgress(1); return b; }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    // content-length is the encoded size; decoded bytes may exceed it, so never report completion from the stream
+    if (total) onProgress(Math.min(0.99, got / total));
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  onProgress(1);
+  return out.buffer;
+}
+async function loadOnce(onProgress: (f: number) => void, signal: AbortSignal | undefined, early: Promise<Response> | null) {
+  const buf = await download(onProgress, signal, early);
+  mark('glb-downloaded');
+  const loader = new GLTFLoader().setDRACOLoader(getDraco());
+  const gltf = await loader.parseAsync(buf, `${import.meta.env.BASE_URL}models/`);
+  mark('glb-parsed');
+  return gltf.scene;
+}
+/**
+ * Load with bounded retries and backoff. Rejects after the last attempt so the UI can offer a manual retry.
+ * `onProgress` receives 0..1 for the download only; parsing has no measurable fraction and is reported by the caller.
+ */
+export async function loadTower(onProgress: (f: number) => void, attempts = 3, signal?: AbortSignal): Promise<Tower> {
   let last: unknown;
+  let early = takePrefetch();
   for (let i = 0; i < attempts; i++) {
     try {
-      return build(await loadOnce(onProgress));
+      const root = await loadOnce(onProgress, signal, early);
+      const t = build(root);
+      mark('tower-built');
+      return t;
     } catch (e) {
       last = e;
+      early = null;
+      if (signal?.aborted) throw e;
       await new Promise((r) => setTimeout(r, 500 * (i + 1)));
     }
   }
   throw last;
 }
-
 /** Shared GLSL: world position, and a one-pixel-wide line used for the mullion grid. */
 const COMMON = /* glsl */ `
 varying vec3 vWPos;

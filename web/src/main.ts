@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import {
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial,
-  Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Sphere, Vector2, Vector3,
+  Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Sphere, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -14,15 +14,31 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { detectQuality, TOWER } from './config';
 import { Sky } from './sky';
 import { makeState, sampleTod, TM_GAIN, TOD_COUNT } from './tod';
-import { loadTower, type Tower } from './tower';
+import { loadTower, warmDecoder, type Tower } from './tower';
+import { Loader, type Track } from './loader';
+import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
 import { buildSkyline, type Skyline } from './skyline';
 import type { Context } from './context';
 
 
+mark('main-eval');
+// Everything that can start without the renderer starts now, in parallel: the city module (download,
+// parse and compile happen off the critical path) and the Draco decoder fetch. The model request
+// itself began in index.html at parse time.
+const ctxModule = import('./context');
+ctxModule.catch(() => { /* reported by startContext(); this only prevents an unhandled-rejection warning */ });
+warmDecoder();
+// Let the browser paint the HTML loader before the first long task (renderer creation) can delay it.
+// The timeout covers background tabs, where animation frames are paused.
+await new Promise<void>((r) => {
+  const t = setTimeout(r, 120);
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0));
+});
+mark('loader-painted');
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('gl');
-const veil = $('veil'), bar = $('bar'), barGlow = $('barGlow'), ldStage = $('ldStage'), ldNum = $('ldNum'), ldSlow = $('ldSlow'), failEl = $('fail'), failMsg = $('failMsg');
+const failEl = $('fail'), failMsg = $('failMsg');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const q = detectQuality();
 
@@ -40,30 +56,46 @@ const diag = {
   camera: [0, 0, 0] as number[], interiorMix: 0.15, tm: 'aces' as string, capture: false,
   qualityLevel: 0, // M3: 0 = full quality, higher = more degraded
   build: __BUILD_REV__,
+  // start-up state machine (see loader.ts and boot() below)
+  phase: 'preparing' as string, interactive: false, bootCount: 0, contextFailed: '',
+  timings, loader: null as unknown,
 };
 (window as unknown as { __curv: typeof diag }).__curv = diag;
+const loader = new Loader();
+diag.loader = loader;
+let webglFailed = false;
 
 function fatal(msg: string, retry = false) {
   failMsg.textContent = msg;
   $('retry').style.display = retry ? '' : 'none';
   failEl.hidden = false;
-  veil.classList.add('gone'); // never leave an error behind the loader
+  loader.fail(loader.attempt); // the veil stays up behind the error; boot() restores it completely on retry
   diag.failed = msg;
+  diag.phase = 'error';
 }
-
+$('retry').addEventListener('click', () => {
+  if (webglFailed) { location.reload(); return; }
+  void boot(); // ignored while a start is already running
+});
 let renderer: WebGLRenderer;
 try {
-  renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
+  renderer = span('renderer-create', () => new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false }));
 } catch {
-  fatal('WebGL is not available on this device.');
+  // A new page load is the only reliable way to get a fresh WebGL context, so Retry reloads.
+  webglFailed = true;
+  fatal('WebGL is not available on this device or browser.', true);
   throw new Error('webgl-unavailable');
 }
+mark('renderer-created');
 renderer.setPixelRatio(q.dprMax);
 renderer.outputColorSpace = 'srgb';
 renderer.toneMapping = TONE_MAPS[tmName];
 diag.tm = tmName;
 diag.capture = capture;
 renderer.info.autoReset = false;
+// Program creation must not stall on the link status query: with this off, compiles are queued to the GPU
+// process and run while the main thread keeps building. Turned back on once the first frame is up.
+renderer.debug.checkShaderErrors = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
@@ -147,6 +179,7 @@ composer.addPass(new OutputPass());
 // bay edges shimmered. SMAA runs after OutputPass because it expects tone-mapped sRGB input.
 if (q.msaa === 0) composer.addPass(new SMAAPass());
 
+mark('post-ready');
 let tower: Tower | null = null;
 let ctx: Context | null = null;
 const st = makeState();
@@ -267,109 +300,178 @@ canvas.addEventListener('keydown', (e) => {
 });
 
 // ---------- resize ----------
-function resize() {
-  const w = innerWidth, h = innerHeight;
+function resize(scale = 1) {
+  const w = Math.max(16, Math.round(innerWidth * scale)), h = Math.max(16, Math.round(innerHeight * scale));
   renderer.setSize(w, h, false);
   const dpr = renderer.getPixelRatio();
   composer.setSize(w, h);
   composer.setPixelRatio(dpr);
   bloom.resolution.set(w, h);
   gtao?.setSize(w, h);
-  camera.aspect = w / h;
+  camera.aspect = innerWidth / innerHeight;
   // narrow screens need a wider vertical FOV to keep the tower framed
   camera.updateProjectionMatrix();
   placePill(todBtns.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => resize());
 resize();
 
 // ---------- loading ----------
-let progressVal = 0;   // real progress, 0..1
-let shown = 0;         // displayed progress; chases real progress, never leads it
-const t0 = performance.now();
-const MIN_SHOW_MS = 1800; // wordmark animation + ambient reveal needs slightly more time
-let stageNow = 'Preparing';
-const setProgress = (v: number, stage?: string) => {
-  progressVal = Math.max(progressVal, v);
-  if (stage) stageNow = stage;
-};
-function ldStep() {
-  const elapsed = performance.now() - t0;
-  // the readout may not finish before the minimum display time has elapsed
-  const cap = progressVal >= 1 ? Math.min(1, elapsed / MIN_SHOW_MS) : 0.97;
-  const target = Math.min(progressVal, cap);
-  // Smoother easing for award-winning feel
-  const ease = 0.065 + (1 - shown) * 0.015; // accelerate slightly as we near completion
-  shown += (target - shown) * ease;
-  if (target - shown < 0.0006) shown = target;
-  const scale = `scaleX(${shown})`;
-  bar.style.transform = scale;
-  barGlow.style.transform = scale;
-  ldNum.textContent = String(Math.round(shown * 100)).padStart(3, '0');
-  // The label follows the displayed value, not the real pipeline
-  const label = stageNow === 'Ready' && shown < 0.995 ? 'Finishing' : stageNow;
-  if (ldStage.textContent !== label) ldStage.textContent = label;
-  if (elapsed > 9000 && progressVal < 1) ldSlow.hidden = false;
-  if (!veil.classList.contains('gone')) requestAnimationFrame(ldStep);
+/**
+ * Start-up is a small state machine owned by `loader` (preparing, loading architecture, building
+ * environment, preparing rendering, finalizing, ready, error). Model download and decode, the city
+ * build and shader compilation run in parallel, and the veil lifts only when a complete frame has been
+ * rendered and presented. There are no timers: nothing waits for a minimum display time or a fallback.
+ *
+ *   tower track  : fetch bytes -> parse/decode (worker) -> add to scene -> compileAsync (GPU, off thread)
+ *   city track   : city module (already loading) -> build in yielding steps -> add -> compileAsync
+ *   join         : post-processing warm-up, first frame, loop start, two presented frames -> finish
+ */
+let loopEnabled = false;
+let booting: Promise<void> | null = null;
+let towerLoad: Promise<Tower> | null = null;
+let ctxBuild: Promise<Context | null> | null = null;
+let ctxSteps = { done: 0, total: 1 };
+let onCtxStep: ((done: number, total: number) => void) | null = null;
+const towerCtl = new AbortController();
+/**
+ * Start compiling an object's programs now. They must be compiled against the composer's HDR target, not the
+ * canvas: tone mapping and output colour space are decided by the active render target, so compiling for the
+ * canvas would build the wrong variants and the first frame would compile everything again.
+ */
+function compileFor(obj: Object3D): Promise<unknown> {
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer.readBuffer);
+  try { return renderer.compileAsync(obj, camera, scene); } finally { renderer.setRenderTarget(prev); }
 }
-requestAnimationFrame(ldStep);
-
-async function boot() {
-  failEl.hidden = true;
-  setProgress(0.04, 'Preparing');
-  ldSlow.hidden = true;
-  applyTod(0);
-  rebuildEnv();
-  try {
-    tower = await loadTower((f) => setProgress(0.04 + f * 0.4, 'Tower'));
-  } catch (e) {
-    console.warn('tower load failed', e);
-    fatal('The model could not be loaded.', true);
-    return;
-  }
-  scene.add(tower.group);
-  applyTod(todCur);
-  setProgress(0.5, 'Lighting');
-  renderer.shadowMap.needsUpdate = true;
-  diag.ready = true;
-
-  let ctxDone = false;
-  const lift = () => {
-    if (veil.classList.contains('gone')) return;
-    const wait = Math.max(0, MIN_SHOW_MS + 250 - (performance.now() - t0));
-    setTimeout(() => { shown = 1; bar.style.transform = 'scaleX(1)'; ldNum.textContent = '100'; veil.classList.add('gone'); }, wait);
-  };
-  const timer = setTimeout(() => { if (!ctxDone) lift(); }, 7000);
-  try {
-    const mod = await import('./context');
-    ctx = await mod.buildContext(q, renderer.capabilities.getMaxAnisotropy(), (l) => setProgress(l === 'ground' ? 0.6 : l === 'buildings' ? 0.75 : l === 'trees' ? 0.88 : 0.95, l === 'ground' ? 'Ground' : l === 'buildings' ? 'Neighbourhood' : l === 'trees' ? 'Planting' : 'Finishing'));
-    scene.add(ctx.group);
-    baseGround.visible = false;
-    rig.setObstacles(ctx.obstacles);
-    {
-      // traffic recycles a gridlocked car only where the camera cannot see it
-      const fr = new Frustum(), pm = new Matrix4(), sph = new Sphere(new Vector3(), 4);
-      ctx.setTrafficVisibility((x, z) => {
-        pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-        fr.setFromProjectionMatrix(pm);
-        sph.center.set(x, 1, z);
-        return fr.intersectsSphere(sph);
+const paintOpportunity = () => new Promise<void>((r) => {
+  const t = setTimeout(r, 100);
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0));
+});
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 160);
+function startContext(): Promise<Context | null> {
+  return (ctxBuild ??= (async () => {
+    try {
+      const mod = await ctxModule;
+      mark('ctx-module');
+      const c = await mod.buildContext(q, renderer.capabilities.getMaxAnisotropy(), undefined, (done, total) => {
+        ctxSteps = { done, total };
+        onCtxStep?.(done, total);
       });
+      mark('ctx-built');
+      return c;
+    } catch (e) {
+      // The city is secondary. Without it the tower still stands on the base ground, which is a usable experience.
+      console.warn('context unavailable, continuing with tower only', e);
+      diag.contextFailed = errText(e);
+      return null;
     }
-    ctx.setNight(st.glow, st.lamp);
-    diag.contextStats = ctx.stats;
-    diag.contextReady = true;
-  } catch (e) {
-    console.warn('context unavailable, continuing with tower only', e);
-  }
-  ctxDone = true;
-  clearTimeout(timer);
-  renderer.shadowMap.needsUpdate = true;
-  setProgress(1, 'Ready');
-  requestAnimationFrame(() => requestAnimationFrame(lift));
+  })());
 }
-$('retry').addEventListener('click', () => { progressVal = 0; shown = 0; void boot(); });
-
+function startTower(): Promise<Tower> {
+  return (towerLoad ??= loadTower((f) => bootProgress?.('architecture', f * 0.9), 3, towerCtl.signal).catch((e) => { towerLoad = null; throw e; }));
+}
+let bootProgress: ((t: Track, f: number) => void) | null = null;
+/** Starts start-up once. Calling it while a start is running returns that same run: no duplicate boots. */
+function boot(): Promise<void> {
+  if (booting) return booting;
+  const p = run().finally(() => { if (booting === p) booting = null; });
+  return (booting = p);
+}
+async function run() {
+  const at = loader.begin();
+  diag.bootCount++;
+  diag.failed = ''; diag.phase = 'loading'; diag.interactive = false;
+  failEl.hidden = true;
+  const P = (t: Track, f: number) => loader.progress(at, t, f);
+  bootProgress = P;
+  // Four observable steps in the rendering track. Shares follow measured time: the warm-up render is
+  // where nearly all of the shader work lands, the two compile hand-offs are near instant.
+  let rendering = 0;
+  const renderStep = (share: number) => P('rendering', (rendering += share));
+  try {
+    if (!scene.environment) { applyTod(todCur); rebuildEnv(); envDirty = false; lastEnv = performance.now(); } // programs compile against the environment
+    mark('env-ready');
+    P('prepare', 1);
+    const towerPart = (async () => {
+      const t = await startTower();
+      tower = t;
+      P('architecture', 1);
+      if (t.group.parent !== scene) scene.add(t.group);
+      t.setNight(st.glow, st.washInt, st.facadeWash);
+      diag.ready = true; diag.phase = 'subject';
+      mark('tower-in-scene');
+      await compileFor(t.group);
+      mark('tower-compiled');
+      renderStep(0.1);
+    })();
+    // Prevent an unhandled rejection if the city finishes first and boot() has already moved on.
+    towerPart.catch(() => {});
+    const cityPart = (async () => {
+      onCtxStep = (done, total) => P('environment', done / total);
+      if (ctxSteps.done) P('environment', ctxSteps.done / ctxSteps.total);
+      const c = await startContext();
+      onCtxStep = null;
+      P('environment', 1);
+      if (c) {
+        ctx = c;
+        scene.add(c.group);
+        baseGround.visible = false;
+        rig.setObstacles(c.obstacles);
+        const fr = new Frustum(), pm = new Matrix4(), sph = new Sphere(new Vector3(), 4);
+        // traffic recycles a gridlocked car only where the camera cannot see it
+        c.setTrafficVisibility((x, z) => {
+          pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+          fr.setFromProjectionMatrix(pm);
+          sph.center.set(x, 1, z);
+          return fr.intersectsSphere(sph);
+        });
+        c.setNight(st.glow, st.lamp);
+        diag.contextStats = c.stats;
+        mark('ctx-in-scene');
+        await compileFor(c.group);
+        mark('ctx-compiled');
+      }
+      renderStep(0.1);
+    })();
+    cityPart.catch(() => {});
+    await Promise.all([towerPart, cityPart]);
+    if (loader.attempt !== at) return;
+    diag.phase = 'environment';
+    // Finish rendering set-up while the label says so, then do the one blocking step (post-processing shaders).
+    await paintOpportunity();
+    renderer.shadowMap.needsUpdate = true;
+    // One tiny render first: it compiles every pass and material program for a few hundred pixels of
+    // raster work, then the full-size frame only pays for pixels. Programs do not depend on target size.
+    span('warm-render', () => { resize(0.05); composer.render(); });
+    mark('programs-warm');
+    renderStep(0.6);
+    span('first-frame', () => { resize(); composer.render(); });
+    mark('first-frame-rendered');
+    renderer.debug.checkShaderErrors = true; // later programs (rare) report errors as usual
+    // The per-program check was off during start-up, so verify every program that was built meanwhile.
+    { const gl = renderer.getContext(); for (const p of renderer.info.programs ?? []) { const prog = p.program as WebGLProgram; if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) console.error('THREE.WebGLProgram: link failed', p.name, gl.getProgramInfoLog(prog)); } }
+    P('rendering', 1);
+    start();
+    await nextFrame(); await nextFrame();
+    mark('frames-presented');
+    P('finalize', 1);
+    diag.contextReady = !!ctx;
+    diag.interactive = true; diag.phase = 'interactive';
+    await loader.finish(at);
+    mark('veil-gone');
+    diag.phase = 'ready';
+  } catch (e) {
+    console.warn('start-up failed', e);
+    if (loader.attempt !== at) return;
+    // a tower that failed to load is retryable; anything later means this page cannot render
+    fatal(tower ? 'The scene could not be prepared.' : 'The model could not be loaded.', true);
+  } finally {
+    if (bootProgress === P) bootProgress = null;
+  }
+}
+addEventListener('pagehide', () => { towerCtl.abort(); loader.cancel(); });
 // ---------- loop ----------
 /**
  * M3: Quality Controller (Iteration 6)
@@ -396,7 +498,8 @@ let last = performance.now(), emaDt = 1 / 60, slow = 0, fast = 0, clock = 0, fra
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function tick(now: number) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // rAF timestamps are frame-start times and can precede `last` (taken inside an earlier task), so never go negative
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   clock += dt;
   frames++;
@@ -507,7 +610,7 @@ function setDpr(v: number) {
   diag.dpr = renderer.getPixelRatio();
 }
 
-function start() { last = performance.now(); renderer.setAnimationLoop(tick); }
+function start() { loopEnabled = true; last = performance.now(); renderer.setAnimationLoop(tick); }
 
 /**
  * Audit hooks. `?tod=0..3` opens at a time of day (deep links and captures).
@@ -541,11 +644,11 @@ let trafficPaused = false;
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) renderer.setAnimationLoop(null); else start();
+  if (document.hidden) renderer.setAnimationLoop(null); else if (loopEnabled) start();
 });
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.setAnimationLoop(null); fatal('Graphics context was lost. Reload to continue.'); });
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 
 placePill(todTo);
-start();
+mark('boot-start');
 void boot();

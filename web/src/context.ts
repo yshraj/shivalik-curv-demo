@@ -13,6 +13,7 @@ import { buildTrees, type Trees } from './trees';
 import { buildProps, type Props } from './props';
 import { buildTraffic, type Traffic } from './traffic';
 import { validate } from './site/validate';
+import { mark, yieldMain } from './perf';
 
 export interface Context {
   group: Group;
@@ -48,7 +49,6 @@ export interface Context {
   dispose(): void;
 }
 
-const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /** Tower footprint and basement ramp kept free of trees (geometry from the GLB, see site/network.ts). */
 const KEEP_CLEAR: Obstacle[] = [
@@ -69,7 +69,15 @@ function cameraCorridor(): Obstacle[] {
   return out;
 }
 
-export async function buildContext(q: Quality, aniso: number, onStep?: (label: string) => void): Promise<Context> {
+/**
+ * `onStep` fires as each part starts; `onDone` fires as it completes with the count of finished parts,
+ * which is the only progress this function can report honestly. Parts build one after another on the
+ * main thread and yield between them so the loader can paint and input is never starved for long.
+ */
+export async function buildContext(q: Quality, aniso: number, onStep?: (label: string) => void, onDone?: (done: number, total: number) => void): Promise<Context> {
+  const total = q.lamps ? 6 : 5;
+  let done = 0;
+  const finished = async (label: string) => { mark(`ctx-${label}`); onDone?.(++done, total); await yieldMain(); };
   const group = new Group();
   group.name = 'GIFT_City_context_illustrative';
 
@@ -78,29 +86,29 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   group.add(ground.group);
   const roads: Roads = buildRoads(q.mobile);
   group.add(roads.group);
-  await frame();
+  await finished('ground');
 
   onStep?.('buildings');
   const buildings: BuildingSet = buildBuildings(q.buildingRings);
   group.add(buildings.group);
-  await frame();
+  await finished('buildings');
 
   onStep?.('trees');
   const corridor = cameraCorridor();
   const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor));
   group.add(trees.group);
-  await frame();
+  await finished('trees');
 
   onStep?.('props');
   const props: Props = buildProps(q.mobile, buildings.footprints);
   group.add(props.group);
-  await frame();
+  await finished('props');
 
   // H5: Build moving traffic
   onStep?.('traffic');
   const traffic: Traffic = buildTraffic(q.mobile);
   group.add(traffic.group);
-  await frame();
+  await finished('traffic');
 
   // street lamps and light pools
   let lampCount = 0;
@@ -167,7 +175,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
     pools.renderOrder = 5;
     poles.castShadow = false;
     disposables.push(poleGeo, poleMat, headGeo, poolGeo, poolTex);
-    await frame();
+    await finished('lamps');
   }
 
   const lampBase = new Color('#fff0d8');

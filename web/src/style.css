@@ -4,6 +4,7 @@
   --line: rgba(10, 10, 10, 0.14);
   --muted: #5b5b5b;
   --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.74);
   --green: #38572b;
   --r: 999px;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -13,6 +14,7 @@
   --line: rgba(255, 255, 255, 0.2);
   --muted: #b7b9c2;
   --glass: rgba(14, 18, 30, 0.55);
+  --glass-strong: rgba(10, 14, 26, 0.66);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #070a12; }
@@ -29,117 +31,10 @@ body {
 #gl.drag { cursor: grabbing; }
 #scroll { height: 640vh; pointer-events: none; }
 
-/* ---------- Award-Winning Loader System ---------- */
-#veil {
-  position: fixed; inset: 0; background: #070a12; z-index: 30; pointer-events: none;
-  display: grid; place-items: center; color: #f2f2ee;
-  transition: opacity 1.6s cubic-bezier(.16, 1, .3, 1) .1s, visibility 0s linear 1.8s;
-  overflow: hidden;
-}
-#veil.gone { opacity: 0; visibility: hidden; }
-
-/* Ambient layer: subtle architectural grid that appears instantly */
-#ldAmbient {
-  position: absolute; inset: 0; opacity: 0;
-  background: 
-    linear-gradient(90deg, rgba(242, 242, 238, .015) 1px, transparent 1px),
-    linear-gradient(rgba(242, 242, 238, .015) 1px, transparent 1px);
-  background-size: 80px 80px;
-  animation: ambientIn .4s ease-out forwards;
-}
-@keyframes ambientIn { to { opacity: 1; } }
-#veil.gone #ldAmbient { opacity: 0; transition: opacity .6s; }
-
-/* Radial glow - architectural spotlight effect */
-#ldGlow {
-  position: absolute; inset: 0;
-  background: radial-gradient(ellipse 60% 50% at 50% 45%, rgba(99, 130, 168, .08) 0%, transparent 70%);
-  opacity: 0;
-  animation: glowIn .8s ease-out .1s forwards;
-}
-@keyframes glowIn { to { opacity: 1; } }
-#veil.gone #ldGlow { opacity: 0; transition: opacity .8s; }
-
-/* Main loader container */
-#ld { 
-  width: min(78vw, 560px); text-align: center; 
-  transition: transform 1.6s cubic-bezier(.16, 1, .3, 1), opacity .9s ease-out;
-  position: relative; z-index: 1;
-}
-#veil.gone #ld { transform: translateY(-24px) scale(1.04); opacity: 0; }
-
-/* "Shivalik" text - immediate presence */
-#ldSmall {
-  font-size: 11px; letter-spacing: .55em; text-transform: uppercase; font-weight: 400; padding-left: .55em;
-  opacity: 0; transform: translateY(6px);
-  animation: smallIn .7s cubic-bezier(.16, 1, .3, 1) forwards;
-  color: rgba(242, 242, 238, .7);
-}
-@keyframes smallIn { 
-  to { opacity: .85; transform: none; } 
-}
-
-/* "CURV" letters - staggered blur reveal */
-#ldBig {
-  display: flex; justify-content: center; margin: .2em 0 .55em; font-weight: 200;
-  font-size: clamp(72px, 18vw, 180px); line-height: 1; letter-spacing: .07em; padding-left: .07em;
-}
-#ldBig span { 
-  display: inline-block; opacity: 0; 
-  transform: translateY(.18em); 
-  filter: blur(12px);
-  animation: ldChar 1.1s cubic-bezier(.22, 1, .36, 1) forwards;
-}
-#ldBig span:nth-child(1) { animation-delay: .08s; }
-#ldBig span:nth-child(2) { animation-delay: .16s; }
-#ldBig span:nth-child(3) { animation-delay: .24s; }
-#ldBig span:nth-child(4) { animation-delay: .32s; }
-
-/* Progress bar - architectural precision */
-#ldRule { 
-  height: 1px; background: rgba(242, 242, 238, .12); 
-  position: relative; overflow: visible;
-  border-radius: 1px;
-}
-#bar { 
-  position: absolute; inset: 0; 
-  background: linear-gradient(90deg, rgba(242, 242, 238, .6), #f2f2ee);
-  transform: scaleX(0); transform-origin: 0 50%; 
-  border-radius: 1px;
-  transition: transform 60ms linear;
-}
-/* Glow trail on the progress bar */
-#barGlow {
-  position: absolute; top: -4px; bottom: -4px; left: 0; width: 100%;
-  background: linear-gradient(90deg, transparent 0%, rgba(242, 242, 238, .25) 85%, rgba(242, 242, 238, .5) 100%);
-  transform: scaleX(0); transform-origin: 0 50%;
-  filter: blur(4px);
-  pointer-events: none;
-  transition: transform 60ms linear;
-}
-
-/* Status metadata */
-#ldMeta {
-  display: flex; justify-content: space-between; margin-top: 16px; 
-  font-size: 10px; letter-spacing: .28em;
-  text-transform: uppercase; color: rgba(242, 242, 238, .45); 
-  font-variant-numeric: tabular-nums;
-  opacity: 0;
-  animation: metaIn .6s ease-out .4s forwards;
-}
-@keyframes metaIn { to { opacity: 1; } }
-
-#ldSlow { 
-  margin: 20px 0 0; font-size: 11px; letter-spacing: .05em; 
-  color: rgba(242, 242, 238, .4);
-  opacity: 0;
-  animation: ldSlow .5s ease-out forwards;
-}
-#ldSlow[hidden] { display: none; }
-@keyframes ldSlow { to { opacity: 1; } }
-
-@keyframes ldIn { to { opacity: .8; } }
-@keyframes ldChar { to { opacity: 1; transform: none; filter: blur(0); } }
+/* The loader (#veil and its children) is styled inline in index.html so it paints before this file arrives. */
+/* The scene settles in as the veil lifts: a short ease from a slight push-in, compositor only. */
+#gl { transform: scale(1.02); transition: transform 1.4s cubic-bezier(.16, 1, .3, 1); }
+body.revealed #gl { transform: none; }
 #mark {
   position: fixed; top: 22px; left: 24px; z-index: 10; font-size: 13px; font-weight: 400; letter-spacing: .16em;
   text-transform: uppercase; color: var(--ink); mix-blend-mode: normal; transition: color 1.2s;
@@ -185,20 +80,37 @@ body {
 #reset { opacity: 0; transform: translateY(6px); transition: opacity .5s, transform .5s, color 1.2s; pointer-events: none; }
 #reset.show { opacity: 1; transform: none; pointer-events: auto; }
 #fail {
-  position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; justify-items: center; gap: 14px;
+  position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; justify-items: center; gap: 18px;
   background: #070a12; color: #f2f2ee; text-align: center; padding: 24px;
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
 }
 #fail[hidden] { display: none; }
-#fail p { margin: 0; font-size: 15px; font-weight: 300; letter-spacing: .02em; }
+#fail p { margin: 0; max-width: 36ch; font-size: 15px; font-weight: 300; letter-spacing: .02em; line-height: 1.5; }
 #retry { color: #0a0a0a; background: #f2f2ee; padding: 10px 22px; }
+/* Persistent concept disclaimer: a quiet glass pill that never takes pointer input, so it cannot block orbit or controls. */
+#disclaimer {
+  position: fixed; z-index: 9; left: max(16px, env(safe-area-inset-left)); bottom: calc(76px + var(--safe-b));
+  max-width: min(420px, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  padding: 7px 14px; border-radius: 14px; font-size: 10px; line-height: 1.45; letter-spacing: .015em; color: var(--ink);
+  background: var(--glass-strong); border: 1px solid var(--line);
+  backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+  opacity: 0; animation: discIn .9s cubic-bezier(.16, 1, .3, 1) .5s forwards;
+  transition: background 1.2s, border-color 1.2s, color 1.2s;
+}
+@keyframes discIn { to { opacity: 1; } }
+@media (min-width: 1200px) {
+  #disclaimer { left: 24px; bottom: calc(22px + var(--safe-b)); max-width: 360px; }
+}
 @media (max-width: 640px) {
   #mark { top: 16px; left: 16px; font-size: 12px; }
   #credit { top: 34px; left: 16px; font-size: 9px; }
   #reset { right: 16px; bottom: auto; top: 12px; padding: 8px 14px; }
   #tod button { padding: 9px 14px; }
+  #disclaimer { font-size: 9.5px; padding: 6px 12px; bottom: calc(72px + var(--safe-b)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  #veil, #pill, #reset, #ld { transition-duration: .01s; }
-  #ldSmall, #ldBig span, #ldAmbient, #ldGlow, #ldMeta { animation-duration: .01s; animation-delay: 0s; }
-  #bar, #barGlow { transition-duration: .01s; }
+  #gl { transform: none; transition: none; }
+  #pill, #reset { transition-duration: .01s; }
+  #disclaimer { animation-duration: .01s; animation-delay: 0s; }
 }

@@ -69,3 +69,6 @@ modeling/renders/
 # .claude/
 # .kiro/
 web/dist-dev/
+
+web/dist-baseline/
+web/dist-new/

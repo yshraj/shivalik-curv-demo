@@ -11,7 +11,7 @@
  * rule (no tree on a carriageway, no building over a sidewalk, ...) is one O(1) lookup and the
  * same lookup is used by the validation suite.
  */
-import data from './site_data.json';
+import data from './site_data.json' with { type: 'json' };
 
 export type Vec2 = [number, number];
 export type RoadClass = 'trunk' | 'trunk_link' | 'tertiary' | 'tertiary_link' | 'residential' | 'service' | 'construction' | 'track' | 'footway';
@@ -269,12 +269,36 @@ function stampSegment(a: Vec2, b: Vec2, half: number, bit: number) {
     if (segDist(x + RES / 2, z + RES / 2, a, b) <= half) { const c = cellOf(x + RES / 2, z + RES / 2); if (c >= 0) RASTER.cells[c] |= bit; }
   }
 }
+/**
+ * Even-odd polygon fill by scanline: one pass over the edges per row, then spans, instead of an
+ * O(vertices) point-in-polygon test for every cell in the bounding box. Large OSM areas (water,
+ * construction, green) made the per-cell version the single biggest cost of start-up (about 3.4 s).
+ * Crossings use the same expression as `pointInPolygon`, so the raster is bit-identical.
+ */
 function stampPolygon(poly: Vec2[], bit: number) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  for (let z = Math.floor(z0 / RES) * RES; z <= z1; z += RES) for (let x = Math.floor(x0 / RES) * RES; x <= x1; x += RES) {
-    const cx = x + RES / 2, cz = z + RES / 2;
-    if (pointInPolygon(cx, cz, poly)) { const c = cellOf(cx, cz); if (c >= 0) RASTER.cells[c] |= bit; }
+  const xs = Math.floor(x0 / RES) * RES;
+  const cross: number[] = [];
+  for (let z = Math.floor(z0 / RES) * RES; z <= z1; z += RES) {
+    const cz = z + RES / 2;
+    cross.length = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, zi] = poly[i], [xj, zj] = poly[j];
+      if ((zi > cz) !== (zj > cz)) cross.push(((xj - xi) * (cz - zi)) / (zj - zi) + xi);
+    }
+    cross.sort((p, q) => p - q);
+    // a cell centre is inside when an odd number of crossings lie strictly to its right
+    for (let k = 0; k + 1 < cross.length; k += 2) {
+      const ca = cross[k], cb = cross[k + 1];
+      let x = xs + Math.max(0, Math.ceil((ca - RES / 2 - xs) / RES)) * RES;
+      while (x > xs && x - RES + RES / 2 >= ca) x -= RES;
+      while (x + RES / 2 < ca) x += RES;
+      for (; x <= x1 && x + RES / 2 < cb; x += RES) {
+        const c = cellOf(x + RES / 2, cz);
+        if (c >= 0) RASTER.cells[c] |= bit;
+      }
+    }
   }
 }
 for (const r of ROADS) {
