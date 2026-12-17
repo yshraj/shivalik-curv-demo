@@ -61,7 +61,8 @@ const SPECS: Spec[] = [
   {
     sunAz: 276, sunEl: 6.5, sunColor: '#ffb066', sunInt: 5.4,
     hemiSky: '#9fb3d8', hemiGround: '#7a6553', hemiInt: 0.6,
-    fog: '#e3c6ab', fogDensity: 0.00096, exposure: 1.0,
+    // V5-022: 0.00096 dissolved everything past 600 m into beige; 0.00074 keeps the haze but lets the road network read
+    fog: '#d9c4b0', fogDensity: 0.00074, exposure: 1.0,
     zenith: '#4c7ab6', horizon: '#f7d3a6', cloudLit: '#ffd4a4', cloudShade: '#8d8098',
     cover: 0.5, stars: 0, glow: 0.12, lamp: 0.25, envInt: 0.95, disc: 1, night: 0.25,
     bloom: 0.22, aoInt: 0.9, facadeWash: '#ffe2bb', washInt: 0.1,
@@ -69,18 +70,21 @@ const SPECS: Spec[] = [
   },
   {
     sunAz: 291, sunEl: 1.2, sunColor: '#d08a50', sunInt: 0.7,
-    hemiSky: '#3f63b8', hemiGround: '#242a4a', hemiInt: 0.95,
-    fog: '#4766b0', fogDensity: 0.00108, exposure: 1.1,
-    zenith: '#0c3aa6', horizon: '#5d9ad8', cloudLit: '#7f9ad0', cloudShade: '#2a3f86',
+    // V5-023: blue hour is a cool, low-saturation light with warmth left on the western horizon, not a
+    // saturated royal-blue field; ground fill is darker so lamps and windows carry the image
+    hemiSky: '#4d5f8f', hemiGround: '#1f2230', hemiInt: 0.75,
+    fog: '#5a6386', fogDensity: 0.00092, exposure: 1.1,
+    zenith: '#1c3270', horizon: '#b48f86', cloudLit: '#a99aae', cloudShade: '#3a4268',
     cover: 0.42, stars: 0.25, glow: 0.78, lamp: 0.85, envInt: 0.85, disc: 0.0, night: 0.7,
     bloom: 0.34, aoInt: 0.7, facadeWash: '#ffe0b8', washInt: 0.32,
     cirrus: 0.45, cloudShadow: 0.06, trafficDensity: 0.55,  // H4, M2, H7: blue hour winding down
   },
   {
     sunAz: 104, sunEl: 34, sunColor: '#8aa0e0', sunInt: 0.2,
-    hemiSky: '#2c448c', hemiGround: '#10131f', hemiInt: 0.6,
-    fog: '#1a2c68', fogDensity: 0.00104, exposure: 1.2,
-    zenith: '#0e2272', horizon: '#3e4a96', cloudLit: '#5470b4', cloudShade: '#142456',
+    // night: near-black navy zenith, a faint sodium/LED glow over the city at the horizon
+    hemiSky: '#2a3658', hemiGround: '#0e1018', hemiInt: 0.5,
+    fog: '#1a2034', fogDensity: 0.00092, exposure: 1.2,
+    zenith: '#070c22', horizon: '#3a3a4e', cloudLit: '#4a4c66', cloudShade: '#141a30',
     cover: 0.4, stars: 0.35, glow: 1, lamp: 1, envInt: 0.75, disc: 0.0, night: 1,
     bloom: 0.38, aoInt: 0.55, facadeWash: '#ffe0b8', washInt: 0.5,
     cirrus: 0.35, cloudShadow: 0.0, trafficDensity: 0.3,  // H4, M2, H7: sparse night traffic
