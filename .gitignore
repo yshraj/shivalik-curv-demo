@@ -68,3 +68,4 @@ modeling/renders/
 # Claude/Kiro configuration (project-specific, keep tracked)
 # .claude/
 # .kiro/
+web/dist-dev/

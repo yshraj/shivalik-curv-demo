@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import {
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial,
-  PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Vector2, Vector3,
+  Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Sphere, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -39,6 +39,7 @@ const diag = {
   fps: 0, dpr: q.dprMax, drawCalls: 0, triangles: 0, mobile: q.mobile, contextStats: {} as Record<string, number>,
   camera: [0, 0, 0] as number[], interiorMix: 0.15, tm: 'aces' as string, capture: false,
   qualityLevel: 0, // M3: 0 = full quality, higher = more degraded
+  build: __BUILD_REV__,
 };
 (window as unknown as { __curv: typeof diag }).__curv = diag;
 
@@ -345,6 +346,16 @@ async function boot() {
     scene.add(ctx.group);
     baseGround.visible = false;
     rig.setObstacles(ctx.obstacles);
+    {
+      // traffic recycles a gridlocked car only where the camera cannot see it
+      const fr = new Frustum(), pm = new Matrix4(), sph = new Sphere(new Vector3(), 4);
+      ctx.setTrafficVisibility((x, z) => {
+        pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        fr.setFromProjectionMatrix(pm);
+        sph.center.set(x, 1, z);
+        return fr.intersectsSphere(sph);
+      });
+    }
     ctx.setNight(st.glow, st.lamp);
     diag.contextStats = ctx.stats;
     diag.contextReady = true;
@@ -403,7 +414,12 @@ function tick(now: number) {
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   const sp = Math.min(1, Math.max(0, scrollY / maxScroll));
-  rig.update(dt, sp);
+  if (freeCam) {
+    camera.position.set(...freeCam.p);
+    camera.fov = freeCam.fov;
+    camera.lookAt(...freeCam.t);
+    camera.updateProjectionMatrix();
+  } else rig.update(dt, sp);
   diag.prog = rig.prog;
   resetBtn.classList.toggle('show', rig.userOffset > 0.03 || scrollY > 80);
 
@@ -420,7 +436,7 @@ function tick(now: number) {
   sky.tick(reduce ? 0 : clock);
   ctx?.tick(reduce ? 0 : clock);
   // H5/H7: Update moving traffic with delta time and time-of-day
-  ctx?.tickTraffic(reduce ? 0 : dt, todCur, reduce);
+  ctx?.tickTraffic(reduce || trafficPaused ? 0 : dt, todCur, reduce || trafficPaused);
   // M2: Update cloud shadows with time-of-day strength and wind time
   ctx?.setCloudShadow(st.cloudShadow, reduce ? 0 : clock);
 
@@ -492,12 +508,44 @@ function setDpr(v: number) {
 }
 
 function start() { last = performance.now(); renderer.setAnimationLoop(tick); }
+
+/**
+ * Audit hooks. `?tod=0..3` opens at a time of day (deep links and captures).
+ * `?debug=1` exposes a free camera and traffic pause to the capture pipeline in
+ * tests/audit; it is inert unless the flag is present.
+ */
+let freeCam: { p: [number, number, number]; t: [number, number, number]; fov: number } | null = null;
+let trafficPaused = false;
+{
+  const t0 = Number(params.get('tod'));
+  if (params.has('tod') && Number.isInteger(t0) && t0 >= 0 && t0 < TOD_COUNT) {
+    todCur = todFrom = todTo = t0;
+    todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === t0)));
+    diag.todTarget = t0;
+    applyTod(t0);
+    requestAnimationFrame(() => placePill(t0));
+  }
+  if (params.get('debug') === '1') {
+    (window as unknown as { __curvDebug: unknown }).__curvDebug = {
+      scene, camera, rig,
+      setFreeCam(p: [number, number, number], t: [number, number, number], fov = 40) { freeCam = { p, t, fov }; },
+      clearFreeCam() { freeCam = null; },
+      setTraffic(paused: boolean) { trafficPaused = paused; },
+      setTodInstant(t: number) { todMoving = false; todCur = todFrom = todTo = t; applyTod(t); },
+      get context() { return ctx; },
+      validate() { return ctx?.validation() ?? null; },
+      cars() { return ctx?.carSnapshot() ?? []; },
+      /** Advance traffic by `seconds` of simulated time in fixed steps (deterministic). */
+      stepTraffic(seconds: number) { for (let t = 0; t < seconds; t += 0.1) ctx?.tickTraffic(0.1, todCur, false); },
+    };
+  }
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) renderer.setAnimationLoop(null); else start();
 });
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.setAnimationLoop(null); fatal('Graphics context was lost. Reload to continue.'); });
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-placePill(0);
+placePill(todTo);
 start();
 void boot();

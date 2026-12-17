@@ -4,8 +4,12 @@ import {
   PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GRID, blockKind, blockRect, rng, roadX, roadZ } from './ground';
+import { rng } from './ground';
 import type { Obstacle } from './buildings';
+import {
+  AREAS, OCC, PLOT, ROADS, TOWER_KEEP, RAMP, DROPOFF, carriagewayClearance, isFreeGround, isSurfaced, occAt, occNear, offsetPolyline,
+  pointInPolygon, polylineLength, polylineNormals, slicePolyline,
+} from './site/network';
 
 /**
  * Street and park planting.
@@ -85,7 +89,7 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
   g.deleteAttribute('uv');
-  return g.toNonIndexed();
+  return g.index ? g.toNonIndexed() : g;
 }
 
 function woodGeo(from: Vector3, to: Vector3, r0: number, r1: number, sides: number, dark: number) {
@@ -273,7 +277,7 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
       c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45);
       for (let q = 0; q < n; q++) { col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
       g.setAttribute('color', new Float32BufferAttribute(col, 3));
-      parts.push(g.toNonIndexed());
+      parts.push(g.index ? g.toNonIndexed() : g);
     }
   }
   if (!parts.length) return null;
@@ -305,6 +309,7 @@ function makeSpecies(): Species[] {
 
 export interface Trees {
   group: Group;
+  positions: { x: number; z: number; s: number }[];
   tick(time: number): void;
   setNight(n: number): void;
   count: number;
@@ -336,6 +341,8 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
     const d = Math.hypot(x, z);
     if (d > radius) return;
     if (blocked(x, z, 4)) return;
+    // single gate for every tree: trunk at least 1 m behind any kerb line
+    if (carriagewayClearance(x, z, 24) < 1.0) return;
     // Minimum spacing: a continuous hedge of canopies is the other half of the
     // game-engine look. Real street planting has gaps you can see the city through.
     const min = d < NEAR ? 17 : 23;
@@ -348,62 +355,91 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
     taken.push(inst);
   };
 
-  const span = Math.ceil(radius / GRID.pz) + 1;
-  // Avenue rows: regular spacing with occasional gaps, as planted streets actually are.
-  for (let i = -span; i <= span; i++) {
-    const rx = roadX(i), rz = roadZ(i);
-    const pitch = 18 * spacingScale;
-    for (let t = -radius; t <= radius; t += pitch) {
-      for (const off of [-15.5, 15.5]) {
-        if (R() < 0.82) add(rx + off + (R() - 0.5) * 1.6, t + (R() - 0.5) * 2.4);
-        if (R() < 0.82) add(t + (R() - 0.5) * 2.4, rz + off + (R() - 0.5) * 1.6);
-      }
-      if (R() < 0.45) {
-        add(rx + (R() - 0.5), t + (R() - 0.5) * 3, true, 0.85);
-        add(t + (R() - 0.5) * 3, rz + (R() - 0.5), true, 0.85);
+  // Every scatter goes through `free`: off carriageways, walks, junction boxes, building
+  // footprints (+pad), water and the camera's low corridor.
+  const free = (x: number, z: number, pad: number) => isFreeGround(x, z, pad) && !blocked(x, z, pad);
+
+  // Avenue rows: one row per side, on the verge just behind the sidewalk, regular pitch with gaps.
+  for (const r of ROADS) {
+    if (!isSurfaced(r) || r.construction || r.cls === 'service') continue;
+    const L = polylineLength(r.pts);
+    if (L < 20) continue;
+    const pitch = (r.cls === 'tertiary' || r.cls === 'trunk' ? 14 : 18) * spacingScale;
+    const nr = polylineNormals(r.pts);
+    for (const side of [1, -1]) {
+      const off = side * (r.width / 2 + r.sidewalk + 2.8);
+      const line = offsetPolyline(r.pts, off, nr);
+      for (let t = pitch * 0.5 + R() * 4; t < L - 4; t += pitch) {
+        if (R() > 0.84) continue;
+        const p = slicePolyline(line, t, t + 0.01)[0];
+        if (!p) continue;
+        const [x, z] = [p[0] + (R() - 0.5) * 1.2, p[1] + (R() - 0.5) * 1.2];
+        if (Math.hypot(x, z) > radius || !free(x, z, 1)) continue;
+        // keep sight triangles at junctions open
+        if (occNear(x, z, 2, OCC.JUNCTION)) continue;
+        add(x, z, false, 1);
       }
     }
   }
-  // Parks: an uneven stand, denser at the edges than in the middle.
-  for (let j = -span; j <= span; j++) for (let k = -span; k <= span; k++) {
-    if (blockKind(j, k) !== 'park') continue;
-    const b = blockRect(j, k);
-    const n = Math.floor(((b.x1 - b.x0) * (b.z1 - b.z0)) / (900 * spacingScale));
+  // Twin-carriageway medians (sidewalk suppressed on that side): palms and low hedging.
+  const medians: [number, number, number, number][] = [];
+  for (const r of ROADS) {
+    if (!r.oneway || !isSurfaced(r) || (r.walkLeft && r.walkRight)) continue;
+    const side = r.walkLeft ? -1 : 1;
+    const nr = polylineNormals(r.pts);
+    const L = polylineLength(r.pts);
+    for (let gap = 3; gap <= 12; gap += 1.5) {
+      const line = offsetPolyline(r.pts, side * (r.width / 2 + gap), nr);
+      const probe = slicePolyline(line, L / 2, L / 2 + 0.01)[0];
+      if (!probe || (occAt(probe[0], probe[1]) & OCC.CARRIAGEWAY)) {
+        // median found: plant at half the gap
+        const mid = offsetPolyline(r.pts, side * (r.width / 2 + Math.max(1.5, (gap - 1.5) / 2)), nr);
+        for (let t = 8; t < L - 8; t += 22 * spacingScale) {
+          const seg = slicePolyline(mid, t, t + 1);
+          const p = seg[0], q2 = seg[seg.length - 1];
+          if (!p || !q2) continue;
+          const tl = Math.hypot(q2[0] - p[0], q2[1] - p[1]) || 1;
+          if (!occNear(p[0], p[1], 1.5, OCC.CARRIAGEWAY | OCC.JUNCTION) && Math.hypot(p[0], p[1]) < radius) {
+            add(p[0], p[1], true, 0.85);
+            medians.push([p[0], p[1], (q2[0] - p[0]) / tl, (q2[1] - p[1]) / tl]);
+          }
+        }
+        break;
+      }
+    }
+  }
+  // Parks, lawns and pitches from OSM: an uneven stand, denser at the edges; pitches stay open.
+  for (const a of AREAS) {
+    if (!(a.kind === 'park' || a.kind === 'grass')) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of a.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    if (Math.hypot((x0 + x1) / 2, (z0 + z1) / 2) > radius) continue;
+    const n = Math.min(160, Math.floor(a.areaM2 / ((a.kind === 'park' ? 260 : 700) * spacingScale)));
     for (let q = 0; q < n; q++) {
-      const u = R(), v = R();
-      const edge = Math.pow(Math.abs(u - 0.5) * 2, 0.6) > R() ? 1 : 0;
-      const x = b.x0 + 8 + (edge ? u : 0.2 + u * 0.6) * (b.x1 - b.x0 - 16);
-      add(x, b.z0 + 8 + v * (b.z1 - b.z0 - 16), false, 1.05 + R() * 0.25);
+      const x = x0 + R() * (x1 - x0), z = z0 + R() * (z1 - z0);
+      if (!pointInPolygon(x, z, a.pts) || !free(x, z, 3)) continue;
+      add(x, z, false, 1.05 + R() * 0.25);
     }
   }
-  // Plot frontages.
-  for (let j = -span; j <= span; j++) for (let k = -span; k <= span; k++) {
-    const kind = blockKind(j, k);
-    if (kind === 'park') continue;
-    const b = blockRect(j, k);
-    const inset = 6;
-    const stepM = (kind === 'plaza' ? 24 : 40) * spacingScale;
-    for (let x = b.x0 + inset; x < b.x1 - inset; x += stepM) {
-      if (R() < 0.8) add(x + R() * 4, b.z0 + inset + R() * 3);
-      if (R() < 0.8) add(x + R() * 4, b.z1 - inset - R() * 3);
-    }
-    for (let z = b.z0 + inset; z < b.z1 - inset; z += stepM) {
-      if (R() < 0.8) add(b.x0 + inset + R() * 3, z + R() * 4);
-      if (R() < 0.8) add(b.x1 - inset - R() * 3, z + R() * 4);
+  // Tower plot: a planted crescent inside the curved west boundary, a grove on the east strips.
+  // Tower envelope, basement ramp and drop-off are kept open.
+  const plotFree = (x: number, z: number) =>
+    PLOT.contains(x, z, 3) && !(x > TOWER_KEEP.x0 && x < TOWER_KEEP.x1 && z > TOWER_KEEP.z0 && z < TOWER_KEEP.z1) &&
+    !(x > RAMP.x0 - 3 && x < RAMP.x1 + 3 && z > RAMP.z0 && z < RAMP.z1 + 3) && !(x > DROPOFF.x0 - 2 && x < DROPOFF.x1 && z > DROPOFF.z0 - 3 && z < DROPOFF.z1 + 3) &&
+    !blocked(x, z, 2);
+  for (let a = Math.PI * 0.53; a < Math.PI * 1.47; a += 0.085) {
+    for (const rr of [PLOT.westR - 6, PLOT.westR - 13]) {
+      const x = Math.cos(a) * rr + (R() - 0.5) * 2, z = Math.sin(a) * rr + (R() - 0.5) * 2;
+      if (plotFree(x, z)) add(x, z, false, 1.0 + R() * 0.3);
     }
   }
-  // Tower plot: dense planting on both sides of the loop road (the aerial reference shows a continuous green
-  // band), loose groves on the east strip, and the drop-off apron in front of the tower kept open.
-  for (let a = 0; a < 6.283; a += 0.11) {
-    const ang = Math.PI / 2 + a * 0.5; // west half circle, from south round to north
-    for (const off of [-12, 12]) {
-      const rr = 62 + off;
-      if (a < Math.PI * 2) add(-Math.sin(a * 0.5) * 0 + Math.cos(ang) * rr + (R() - 0.5) * 3, Math.sin(ang) * rr + (R() - 0.5) * 3, false, 1.05 + R() * 0.3);
-    }
+  for (let z = PLOT.northZ + 6; z < PLOT.southZ - 4; z += 11) {
+    const x = PLOT.eastX - 7 + (R() - 0.5) * 2;
+    if (plotFree(x, z)) add(x, z, false, 0.95 + R() * 0.2);
   }
-  for (let z = -62; z <= 62; z += 14) { add(64 + 13 + R() * 3, z + R() * 4, false, 1.1 + R() * 0.3); add(64 - 14 - R() * 2, z + R() * 4, false, 0.95); }
-  for (let x = 6; x <= 58; x += 14) { add(x + R() * 4, -62 - 13 - R() * 3, false, 1.1); add(x + R() * 4, 62 + 13 + R() * 3, false, 1.1); }
-  for (let q = 0; q < 8; q++) add(30 + R() * 20, -48 + R() * 96, false, 1.1 + R() * 0.3);
+  for (let x = -20; x < PLOT.eastX - 4; x += 12) {
+    for (const z of [PLOT.southZ - 7, PLOT.northZ + 7]) if (plotFree(x, z)) add(x + (R() - 0.5) * 2, z, false, 1.0);
+  }
 
   const group = new Group();
   const geos: BufferGeometry[] = [];
@@ -566,12 +602,25 @@ float treeHash(vec2 p) {
   }
   geos.push(shrubGeo);
   const shrubs: { x: number; z: number; s: number }[] = [];
-  for (let i = -3; i <= 3; i++) {
-    const rx = roadX(i), rz = roadZ(i);
-    for (let t = -300; t <= 300; t += 5.6) {
-      for (const [x, z] of [[rx + (R() - 0.5) * 1.5, t], [t, rz + (R() - 0.5) * 1.5]]) {
-        if (Math.hypot(x, z) < 330 && R() < 0.9 && !blocked(x, z, 1)) shrubs.push({ x, z, s: 0.55 + R() * 0.6 });
-      }
+  // continuous low hedging along medians, between the median trees
+  for (const [mx, mz, dx, dz] of medians) for (let k = -3; k <= 3; k++) {
+    if (k === 0) continue; // the tree stands there
+    const x = mx + dx * k * 2.6 + (R() - 0.5) * 0.6, z = mz + dz * k * 2.6 + (R() - 0.5) * 0.6;
+    if (!occNear(x, z, 1, OCC.CARRIAGEWAY | OCC.JUNCTION)) shrubs.push({ x, z, s: 0.55 + R() * 0.5 });
+  }
+  // Open land: GIFT City's unbuilt plots carry low dry scrub (Prosopis and grasses), in clumps.
+  // Never on roads, walks, junctions, buildings, the plot, construction parcels or water.
+  const scrub: { x: number; z: number; s: number }[] = [];
+  const scrubR = Math.min(radius, 520);
+  const nScrub = Math.floor(2600 / spacingScale);
+  for (let q = 0, tries = 0; q < nScrub && tries < nScrub * 6; tries++) {
+    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * scrubR;
+    const cx = Math.cos(a) * d, cz = Math.sin(a) * d;
+    if (!isFreeGround(cx, cz, 3, OCC.CONSTRUCTION | OCC.GREEN) || blocked(cx, cz, 2)) continue;
+    const k = 2 + Math.floor(R() * 5);
+    for (let i = 0; i < k; i++) {
+      const x = cx + (R() - 0.5) * 7, z = cz + (R() - 0.5) * 7;
+      if (isFreeGround(x, z, 1.5, OCC.CONSTRUCTION)) { scrub.push({ x, z, s: 0.35 + R() * 0.55 }); q++; }
     }
   }
   if (shrubs.length) {
@@ -579,8 +628,8 @@ float treeHash(vec2 p) {
     mats.push(m);
     const sm = new InstancedMesh(shrubGeo, m, shrubs.length);
     shrubs.forEach((s, i) => {
-      dummy.position.set(s.x, 0.42 * s.s, s.z); dummy.rotation.set(0, R() * 6, 0);
-      dummy.scale.set(s.s * 1.8, s.s * 0.72, s.s * 1.5); dummy.updateMatrix(); sm.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(s.x, 0.22 * s.s, s.z); dummy.rotation.set(0, R() * 6, 0);
+      dummy.scale.set(s.s * 1.5, s.s * 0.55, s.s * 1.3); dummy.updateMatrix(); sm.setMatrixAt(i, dummy.matrix);
     });
     sm.instanceMatrix.needsUpdate = true;
     sm.frustumCulled = false;
@@ -588,8 +637,44 @@ float treeHash(vec2 p) {
     group.add(sm);
   }
 
+  if (scrub.length) {
+    // dry scrub and grass tussocks: three crossed alpha cards (6 tris) using the leaf mask,
+    // tinted olive to straw per instance
+    const cards: BufferGeometry[] = [];
+    // both faces built explicitly (front-side only): with DoubleSide, three.js flips the forced-up
+    // normal on back faces, which renders them black
+    for (let k = 0; k < 6; k++) {
+      const c = new PlaneGeometry(2, 1.1).translate(0, 0.5, 0).rotateY(((k % 3) * Math.PI) / 3 + (k >= 3 ? Math.PI : 0));
+      const n = c.attributes.position.count, nor = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { nor[i * 3 + 1] = 1; } // lit like ground cover, not like walls
+      c.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+      cards.push(c);
+    }
+    const g = mergeGeometries(cards, false)!;
+    cards.forEach((c) => c.dispose());
+    geos.push(g);
+    const SR = rng(311);
+    const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 1, alphaMap: leafTex, alphaTest: 0.45 });
+    mats.push(m);
+    const sm = new InstancedMesh(g, m, scrub.length);
+    const dry = [new Color('#5e6a3c'), new Color('#6f6c42'), new Color('#7d7550'), new Color('#4f5a34'), new Color('#8a7f5a')];
+    scrub.forEach((b, i) => {
+      dummy.position.set(b.x, -0.05, b.z); dummy.rotation.set(0, SR() * 6, 0);
+      dummy.scale.set(b.s * (0.9 + SR() * 0.8), b.s * (0.6 + SR() * 0.6), b.s * (0.9 + SR() * 0.8));
+      dummy.updateMatrix(); sm.setMatrixAt(i, dummy.matrix);
+      sm.setColorAt(i, col.copy(dry[Math.floor(SR() * dry.length)]).multiplyScalar(0.85 + SR() * 0.3));
+    });
+    sm.instanceMatrix.needsUpdate = true;
+    if (sm.instanceColor) sm.instanceColor.needsUpdate = true;
+    // no shadow receipt: a vertical card with an up-facing normal gets shadow-map acne (black blotches)
+    sm.frustumCulled = false; sm.receiveShadow = false; sm.castShadow = false;
+    sm.name = 'scrub';
+    group.add(sm);
+  }
+
   return {
     group, count: total,
+    positions: insts.map((t) => ({ x: t.x, z: t.z, s: t.s })),
     tick(t) { uTime.value = t; },
     setNight(n) { uNight.value = n; },
     dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); leafTex.dispose(); },

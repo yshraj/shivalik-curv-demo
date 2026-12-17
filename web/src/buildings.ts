@@ -1,10 +1,17 @@
 import {
   BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial,
 } from 'three';
-import { blockKind, blockRect, hash2, rng, useLegacyGrid } from './ground';
-import { buildLandmarks, LANDMARKS, placeAtBearing, type LandmarkSet } from './site/landmarks';
+import { rng } from './ground';
+import {
+  AREAS, FOOTPRINTS, OCC, carriagewayClearance, occNear, orientedRect, pointInPolygon, type Footprint, type Vec2,
+} from './site/network';
 
 export interface Obstacle { x0: number; x1: number; z0: number; z1: number; h: number }
+
+export interface PlacedBuilding {
+  id: string; name: string; source: 'osm' | 'illustrative'; heightSource: string;
+  cx: number; cz: number; w: number; d: number; ry: number; h: number; polygon: Vec2[];
+}
 
 export interface BuildingSet {
   group: Group;
@@ -12,138 +19,135 @@ export interface BuildingSet {
   obstacles: Obstacle[];
   uniforms: { uGlow: { value: number }; uLit: { value: number }; uNight: { value: number } };
   footprints: Obstacle[];
-  landmarks: LandmarkSet | null;
-  stats: { proceduralTris: number; landmarkTris: number; totalDrawCalls: number };
+  placed: PlacedBuilding[];
+  stats: { proceduralTris: number; landmarkTris: number; totalDrawCalls: number; osm: number; illustrative: number };
   dispose(): void;
 }
-
-/**
- * Facade archetypes. Each one is a different real curtain-wall family, because a
- * skyline of one repeated facade is the single clearest tell of a procedural city.
- * See `07_lighting/curv_night_blue_hour_trails_025.jpg`, where five neighbours are
- * visible and no two share a facade system.
- */
-/** Block height caps that keep the scroll path's sightlines to the tower open. */
-const SIGHTLINE: Record<string, number> = {
-  '0,1': 15, '0,2': 17, '1,0': 18, '1,1': 21, '-1,0': 20, '-1,1': 22, '0,-1': 24,
-};
 
 const BAND = 0, PUNCH = 1, FIN = 2, RETAIL = 3, PRECAST = 4;
 
 /** Palette read off the reference renders: warm limestone, bronze, pale concrete, blue-grey glass. */
 const WALLS = [
-  '#b9ae9b', '#a9a292', '#cfc8ba', '#8e8878', // stone / precast
-  '#7d8893', '#69747f', '#94a0ab', // grey curtain-wall frame
-  '#a58a6d', '#8d7152', // bronze / terracotta
+  '#b9ae9b', '#a9a292', '#cfc8ba', '#8e8878',
+  '#7d8893', '#69747f', '#94a0ab',
+  '#a58a6d', '#8d7152',
 ];
-
-/**
- * Check if a position is near a real landmark (to avoid overlap).
- */
-function isNearLandmark(x: number, z: number, margin = 80): boolean {
-  for (const lm of LANDMARKS) {
-    const pos = placeAtBearing(lm.bearing, lm.distance);
-    const dist = Math.hypot(x - pos.x, z - pos.z);
-    if (dist < margin) return true;
-  }
-  return false;
-}
 
 interface Box { x: number; z: number; w: number; d: number; h: number; y: number; style: number; tint: Color; ry: number }
 
 /**
- * Illustrative neighbouring massing. The road grid is ours, not surveyed; what is
- * modelled from the references is the *character* of GIFT City's DTA blocks:
- * mid-rise Grade-A offices on podiums, a few taller curtain-wall towers, rooftop
- * plant enclosures and parapets.
+ * Height of an OSM building. Tags win; where `height` implies under 2.5 m per storey the tag is
+ * treated as wrong and the level count is used (Pragya Phase 1: 24 levels tagged 50 m).
+ * Untagged buildings get a conservative size-based estimate and are reported as estimated.
  */
-export function buildBuildings(rings: number): BuildingSet {
+function osmHeight(b: Footprint): { h: number; src: string } {
+  const byLevels = b.levels ? b.levels * 3.8 + 4 : null;
+  if (b.heightSource === 'tag:height' && b.height) {
+    if (b.levels && b.height / b.levels < 2.5) return { h: byLevels!, src: 'levels (height tag inconsistent)' };
+    return { h: b.height, src: 'tag:height' };
+  }
+  if (byLevels) return { h: byLevels, src: 'tag:levels' };
+  if (b.id === 922077120) return { h: 18, src: 'research: JNS School, 4 floors' };
+  if (b.kind === 'train_station') return { h: 14, src: 'estimated (station)' };
+  if (b.areaM2 < 400) return { h: 6, src: 'estimated (<400 m2)' };
+  if (b.areaM2 < 2000) return { h: 12, src: 'estimated (<2000 m2)' };
+  return { h: 16, src: 'estimated' };
+}
+
+/**
+ * Neighbouring massing.
+ *
+ * 1. Every OpenStreetMap building footprint within 1.3 km, at its surveyed position and
+ *    orientation (minimum-area rectangle of the polygon, scaled to preserve area).
+ * 2. Illustrative infill ONLY inside OSM `landuse=construction` parcels that hold no mapped
+ *    building yet: GIFT City is being built out, and those parcels are active sites. They are
+ *    set back from the parcel edge and checked against the road raster, and flagged
+ *    `illustrative` in the returned list.
+ * No building is placed anywhere else, so nothing can stand on a road the OSM network does not know.
+ */
+export function buildBuildings(_rings: number): BuildingSet {
   const boxes: Box[] = [];
   const footprints: Obstacle[] = [];
+  const placed: PlacedBuilding[] = [];
   const push = (b: Box) => boxes.push(b);
+  const aabb = (cx: number, cz: number, w: number, d: number, ry: number) => {
+    const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
+    const hx = (w * c + d * s) / 2, hz = (w * s + d * c) / 2;
+    return { x0: cx - hx, x1: cx + hx, z0: cz - hz, z1: cz + hz };
+  };
 
-  for (let j = -rings; j <= rings; j++) {
-    for (let k = -rings; k <= rings; k++) {
-      const kind = blockKind(j, k);
-      if (kind === 'plaza' || kind === 'park') continue;
-      const b = blockRect(j, k);
-      const R = rng(Math.floor(hash2(j, k) * 1e9));
-      const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-      const dist = Math.hypot(cx, cz);
+  const mass = (R: () => number, x: number, z: number, w: number, d: number, ry: number, h: number, style: number, tint: Color, podium: boolean) => {
+    const podH = podium && h > 30 ? 6 + R() * 6 : 0;
+    let sw = w, sd = d;
+    if (podH > 0) {
+      push({ x, z, w, d, h: podH, y: 0, style: RETAIL, tint: tint.clone().lerp(new Color('#c9c2b4'), 0.35), ry });
+      push({ x, z, w: w + 0.9, d: d + 0.9, h: 1.0, y: podH, style: 9, tint: tint.clone().multiplyScalar(0.9), ry });
+      sw = w * 0.82; sd = d * 0.82;
+    }
+    push({ x, z, w: sw, d: sd, h: h - podH, y: podH, style, tint, ry });
+    push({ x, z, w: sw + 0.8, d: sd + 0.8, h: 1.2, y: h, style: 9, tint: tint.clone().multiplyScalar(0.88), ry });
+    const nPlant = h > 40 ? 2 : h > 14 ? 1 : 0;
+    for (let k = 0; k < nPlant; k++) {
+      const pw = sw * (0.18 + R() * 0.2), pd = sd * (0.18 + R() * 0.2);
+      const ox = (R() - 0.5) * (sw - pw) * 0.6, oz = (R() - 0.5) * (sd - pd) * 0.6;
+      const c = Math.cos(ry), s2 = Math.sin(ry);
+      push({ x: x + ox * c + oz * s2, z: z - ox * s2 + oz * c, w: pw, d: pd, h: 2.6 + R() * 3.4, y: h + 1.2, style: 9, tint: new Color('#8d9094'), ry });
+    }
+    const bb = aabb(x, z, w, d, ry);
+    footprints.push({ ...bb, h });
+  };
 
-      // Skip blocks that overlap with real landmarks (H1)
-      if (!useLegacyGrid && isNearLandmark(cx, cz, 90)) continue;
-
-      const bw = b.x1 - b.x0 - 20, bd = b.z1 - b.z0 - 20;
-      const n = kind === 'low' ? 1 : R() < 0.5 ? 2 : 1;
-
-      for (let i = 0; i < n; i++) {
-        let w = Math.min(bw, 34 + R() * 26), d = Math.min(bd, 34 + R() * 26);
-        let x = cx, z = cz;
-        if (n === 2) {
-          const alongX = bw > bd;
-          if (alongX) { w = Math.min(w, bw / 2 - 9); x = cx + (i ? 1 : -1) * (bw / 4 + 4); }
-          else { d = Math.min(d, bd / 2 - 9); z = cz + (i ? 1 : -1) * (bd / 4 + 4); }
-        }
-        x += (R() - 0.5) * 7; z += (R() - 0.5) * 7;
-
-        let h: number;
-        if (kind === 'low') { w = Math.min(bw, 66 + R() * 48); d = Math.min(bd, 56 + R() * 38); h = 15 + R() * 13; }
-        else {
-          const cap = dist < 300 ? 74 : dist < 560 ? 96 : 112;
-          h = 28 + Math.pow(R(), 1.35) * (cap - 28);
-          if (dist > 460 && R() < 0.08) h = Math.min(118, h + 26);
-        }
-        // Hero sightline: the establishing camera sits SE of the tower across the ring
-        // road, so the two blocks it looks over stay low (reference 001 framing).
-        // The establishing and approach cameras run along the ring roads SE of the
-        // tower; these blocks are what they look across, so they stay low-rise.
-        const capBlock = SIGHTLINE[`${j},${k}`];
-        if (capBlock !== undefined) h = Math.min(h, capBlock);
-
-        const style = kind === 'low'
-          ? (R() < 0.5 ? RETAIL : PUNCH)
-          : [BAND, BAND, PUNCH, FIN, PRECAST, BAND][Math.floor(R() * 6)];
-        const tint = new Color(WALLS[Math.floor(R() * WALLS.length)]);
-        const ry = (R() - 0.5) * 0.06; // surveyed grids are never perfectly square
-
-        // podium
-        const podH = kind === 'low' || h < 24 ? 0 : 7 + R() * 9;
-        if (podH > 0) {
-          const pw = Math.min(bw + 8, w + 9 + R() * 8), pd = Math.min(bd + 8, d + 9 + R() * 8);
-          push({ x, z, w: pw, d: pd, h: podH, y: 0, style: RETAIL, tint: tint.clone().lerp(new Color('#c9c2b4'), 0.35), ry });
-          footprints.push({ x0: x - pw / 2, x1: x + pw / 2, z0: z - pd / 2, z1: z + pd / 2, h: podH });
-          // podium parapet rim
-          push({ x, z, w: pw + 0.9, d: pd + 0.9, h: 1.0, y: podH, style: 9, tint: tint.clone().multiplyScalar(0.9), ry });
-        }
-
-        // shaft, sometimes with a setback
-        const setback = h > 60 && R() < 0.45;
-        const h1 = setback ? podH + (h - podH) * (0.52 + R() * 0.2) : h;
-        push({ x, z, w, d, h: h1 - podH, y: podH, style, tint, ry });
-        footprints.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h });
-        if (setback) {
-          const sw = w * (0.72 + R() * 0.14), sd = d * (0.72 + R() * 0.14);
-          const sx = x + (w - sw) * 0.5 * (R() < 0.5 ? -1 : 1) * 0.6;
-          push({ x: sx, z, w: sw, d: sd, h: h - h1, y: h1, style, tint, ry });
-          push({ x: sx, z, w: sw + 0.8, d: sd + 0.8, h: 1.1, y: h1 + (h - h1), style: 9, tint: tint.clone().multiplyScalar(0.88), ry });
-        } else {
-          // parapet rim: the thin lip that stops a roof reading as a cut-off box
-          push({ x, z, w: w + 0.8, d: d + 0.8, h: 1.2, y: h, style: 9, tint: tint.clone().multiplyScalar(0.88), ry });
-        }
-
-        // rooftop plant: one or two enclosures plus, occasionally, a mast
-        const top = h + 1.2;
-        const nPlant = h > 40 ? 1 + (R() < 0.5 ? 1 : 0) : R() < 0.4 ? 1 : 0;
-        for (let pI = 0; pI < nPlant; pI++) {
-          const pw = w * (0.2 + R() * 0.26), pd = d * (0.2 + R() * 0.26);
-          push({
-            x: x + (R() - 0.5) * (w - pw) * 0.7, z: z + (R() - 0.5) * (d - pd) * 0.7,
-            w: pw, d: pd, h: 2.6 + R() * 4.2, y: top, style: 9, tint: new Color('#8d9094'), ry,
-          });
-        }
-        if (h > 70 && R() < 0.35) push({ x, z, w: 0.6, d: 0.6, h: 8 + R() * 9, y: top, style: 9, tint: new Color('#6c7076'), ry });
+  // ---- 1. OSM footprints ----
+  for (const b of FOOTPRINTS) {
+    const R = rng(b.id % 2147483647);
+    const r = orientedRect(b.pts);
+    const fill = Math.min(1, b.areaM2 / Math.max(1, r.w * r.d));
+    let k = Math.sqrt(Math.max(0.55, fill));
+    // The minimum-area rectangle of an L- or wedge-shaped footprint overshoots the polygon. Where the
+    // overshoot reaches a mapped carriageway, shrink the mass (never below 75% of its edge length)
+    // rather than let it stand on the road; the polygon itself is not moved.
+    const hitsRoad = (kk: number) => {
+      const c = Math.cos(-r.ry), sn = Math.sin(-r.ry), hw = (r.w * kk) / 2, hd = (r.d * kk) / 2;
+      for (let u = -hw; u <= hw + 1e-6; u += Math.max(1, hw / 12)) for (let v = -hd; v <= hd + 1e-6; v += Math.max(1, hd / 12)) {
+        if (carriagewayClearance(r.cx + u * c - v * sn, r.cz + u * sn + v * c, 30) < 0.3) return true;
       }
+      return false;
+    };
+    for (const k0 = k; hitsRoad(k) && k > k0 * 0.75; ) k -= 0.02;
+    const { h, src } = osmHeight(b);
+    const tall = h > 45;
+    const style = b.kind === 'apartments' ? PUNCH : b.kind === 'commercial' ? (tall ? BAND : FIN) : h < 10 ? RETAIL : PRECAST;
+    const tint = new Color(b.kind === 'commercial' ? WALLS[4 + Math.floor(R() * 3)] : WALLS[Math.floor(R() * 4)]);
+    mass(R, r.cx, r.cz, r.w * k, r.d * k, r.ry, h, style, tint, b.kind === 'commercial' && tall);
+    placed.push({ id: `osm:${b.id}`, name: b.name, source: 'osm', heightSource: src, cx: r.cx, cz: r.cz, w: r.w * k, d: r.d * k, ry: r.ry, h, polygon: b.pts });
+  }
+
+  // ---- 2. illustrative infill in empty construction parcels ----
+  const RI = rng(55291);
+  for (const a of AREAS) {
+    if (a.kind !== 'construction' || a.areaM2 < 9000 || a.areaM2 > 120000) continue;
+    if (FOOTPRINTS.some((b) => b.pts.some(([x, z]) => pointInPolygon(x, z, a.pts)))) continue;
+    const box = orientedRect(a.pts);
+    const c = Math.cos(-box.ry), s2 = Math.sin(-box.ry);
+    // one or two blocks along the parcel's long axis
+    const n = box.w * box.d > 30000 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const along = n === 1 ? 0 : (i ? 1 : -1) * box.w * 0.22;
+      const x = box.cx + along * c, z = box.cz + along * s2;
+      const w = Math.min(box.w / n - 26, 30 + RI() * 30), d = Math.min(box.d - 26, 22 + RI() * 24);
+      if (w < 14 || d < 14) continue;
+      // every corner, inset 4 m, must be inside the parcel and clear of roads and walks
+      let ok = true;
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const lx = (u * w) / 2, lz = (v * d) / 2;
+        const px = x + lx * c - lz * s2, pz = z + lx * s2 + lz * c;
+        if (!pointInPolygon(px, pz, a.pts) || occNear(px, pz, 8, OCC.CARRIAGEWAY | OCC.WALK | OCC.JUNCTION | OCC.BUILDING | OCC.PLOT)) ok = false;
+      }
+      if (!ok) continue;
+      const h = 24 + Math.pow(RI(), 1.3) * 60;
+      const style = [BAND, PUNCH, PRECAST, FIN][Math.floor(RI() * 4)];
+      mass(RI, x, z, w, d, box.ry, h, style, new Color(WALLS[Math.floor(RI() * WALLS.length)]), h > 40);
+      placed.push({ id: `infill:${a.id}:${i}`, name: '', source: 'illustrative', heightSource: 'illustrative', cx: x, cz: z, w, d, ry: box.ry, h, polygon: [] });
     }
   }
 
@@ -168,25 +172,14 @@ export function buildBuildings(rings: number): BuildingSet {
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
 
-  // Build real landmarks (H1) - only for real site geometry, not legacy grid
-  let landmarkSet: LandmarkSet | null = null;
-  let landmarkTris = 0;
-  if (!useLegacyGrid) {
-    landmarkSet = buildLandmarks();
-    landmarkTris = landmarkSet.triangleCount;
-  }
-
   // Create a group to hold both procedural and landmark geometry
   const group = new Group();
   group.name = 'GIFT_City_buildings';
   group.add(mesh);
-  if (landmarkSet) {
-    group.add(landmarkSet.group);
-  }
 
   // Calculate stats
   const proceduralTris = count * 12; // each box has 12 triangles
-  const drawCalls = 1 + (landmarkSet ? 4 : 0); // 1 for instanced mesh + up to 4 for landmark materials
+  const drawCalls = 1;
 
   const uniforms = { uGlow: { value: 0 }, uLit: { value: 0.1 }, uNight: { value: 0 } };
   mat.onBeforeCompile = (sh) => {
@@ -284,17 +277,15 @@ if (vInfo.y > 0.5 && gmask > 0.45) {
     obstacles: footprints,
     footprints,
     uniforms,
-    landmarks: landmarkSet,
+    placed,
     stats: {
-      proceduralTris: proceduralTris,
-      landmarkTris: landmarkTris,
-      totalDrawCalls: drawCalls,
+      proceduralTris, landmarkTris: 0, totalDrawCalls: drawCalls,
+      osm: placed.filter((p) => p.source === 'osm').length, illustrative: placed.filter((p) => p.source === 'illustrative').length,
     },
     dispose() {
       geo.dispose();
       mat.dispose();
       mesh.dispose();
-      landmarkSet?.dispose();
     },
   };
 }

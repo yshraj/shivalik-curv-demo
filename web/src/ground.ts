@@ -2,8 +2,7 @@ import {
   CanvasTexture, Group, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry,
   RepeatWrapping, SRGBColorSpace,
 } from 'three';
-import { polylineToLocal } from './site/geo';
-import osmData from './site/osm_roads.json';
+import { AREAS, DROPOFF, FOOTPRINTS, PLOT, RAMP, ROADS, isSurfaced } from './site/network';
 
 /**
  * Real site geometry flag: set via ?site=legacy URL param to use the old procedural grid.
@@ -52,436 +51,126 @@ export const PLAZA_PANELS: [number, number, number, number][] = [[26, 44, -20, 2
 export const SITE_LOOP = { r: 62, xe: 64, rc: 12, w: 10 };
 
 /**
- * Real site geometry derived from OSM data (osm_roads.json).
- * Coordinates converted from WGS84 to local metres via geo.ts.
- * Attribution: Road geometry derived from OpenStreetMap contributors, ODbL license.
+ * Ground for the real site. Painted from the same network as the 3D roads (site/network.ts):
+ * roads themselves are 3D meshes (roads.ts), so the canvas only carries what sits under and
+ * between them: land cover polygons, verges, the tower plot, building aprons and soil.
  */
-interface RoadSpec {
-  coords: [number, number][];  // [x, z] in local metres
-  width: number;               // carriageway width in metres
-  name: string;
-}
-
-/** Convert OSM road data to local coordinates. */
-function buildRoadSpecs(): Map<string, RoadSpec> {
-  const roads = new Map<string, RoadSpec>();
-  const osmRoads = osmData.roads as Record<string, { coords: number[][]; width_m: number; name: string }>;
-  for (const [key, road] of Object.entries(osmRoads)) {
-    roads.set(key, {
-      coords: polylineToLocal(road.coords as [number, number][]),
-      width: road.width_m,
-      name: road.name,
-    });
-  }
-  return roads;
-}
-
-/** Cached road specs (lazily built). */
-let roadSpecsCache: Map<string, RoadSpec> | null = null;
-function getRoadSpecs(): Map<string, RoadSpec> {
-  if (!roadSpecsCache) roadSpecsCache = buildRoadSpecs();
-  return roadSpecsCache;
-}
-
-/**
- * Plot 37C geometry: semicircle facing west with east plaza.
- * Radius ~52m, curved facade faces west (-x direction).
- */
-export const PLOT_37C = {
-  radius: 52,      // semicircle radius from research
-  centreX: 0,      // tower centre in local coords
-  centreZ: 0,
-  plazaEastEdge: 64,  // east edge of plaza/drop-off
-};
-
-/**
- * Large circular plot to the north (possibly Central Park).
- * From osm_roads.json landmarks.
- */
-export const CENTRAL_CIRCLE = {
-  radius: 180,  // approximate from ring road geometry
-  centreX: -60,
-  centreZ: -283,  // 283m north of plot centre
-};
-
 type Layer = 'far' | 'mid' | 'near';
 
-// ============================================================================
-// REAL SITE GEOMETRY (default)
-// Uses OSM road data converted to local coordinates
-// ============================================================================
+const LAND: Record<string, string> = {
+  grass: '#6f8a4a', park: '#66843f', pitch: '#5f8a42', construction: '#a08d70',
+  commercial: '#9d998c', retail: '#9d998c', residential: '#8f8f7c', parking: '#6b6b6a',
+  swimming_pool: '#5b9bb8', water: '#4f7f97',
+};
 
-/**
- * Draw a road ribbon along a polyline with carriageway, kerbs, and sidewalks.
- */
-function drawRoadRibbon(
-  c: CanvasRenderingContext2D,
-  coords: [number, number][],
-  width: number,
-  X: (x: number) => number,
-  Y: (z: number) => number,
-  S: (m: number) => number,
-  layer: Layer
-) {
-  if (coords.length < 2) return;
-
-  const halfCarriage = width / 2;
-  const kerbWidth = 0.35;
-  const sidewalkWidth = 3;
-  const totalHalf = halfCarriage + kerbWidth + sidewalkWidth;
-
-  // Draw sidewalk first (wider, underneath)
-  c.beginPath();
-  c.moveTo(X(coords[0][0]), Y(coords[0][1]));
-  for (let i = 1; i < coords.length; i++) {
-    c.lineTo(X(coords[i][0]), Y(coords[i][1]));
-  }
-  c.strokeStyle = '#a39f92'; // sidewalk/verge
-  c.lineWidth = S(totalHalf * 2);
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  c.stroke();
-
-  // Kerb edge
-  c.beginPath();
-  c.moveTo(X(coords[0][0]), Y(coords[0][1]));
-  for (let i = 1; i < coords.length; i++) {
-    c.lineTo(X(coords[i][0]), Y(coords[i][1]));
-  }
-  c.strokeStyle = '#d2cdbf'; // kerb stone
-  c.lineWidth = S((halfCarriage + kerbWidth) * 2);
-  c.stroke();
-
-  // Carriageway (asphalt)
-  c.beginPath();
-  c.moveTo(X(coords[0][0]), Y(coords[0][1]));
-  for (let i = 1; i < coords.length; i++) {
-    c.lineTo(X(coords[i][0]), Y(coords[i][1]));
-  }
-  c.strokeStyle = '#2b2d30'; // asphalt
-  c.lineWidth = S(width);
-  c.stroke();
-
-  // Centre line dashes (only for near/mid layers)
-  if (layer !== 'far' && coords.length >= 2) {
-    c.beginPath();
-    c.moveTo(X(coords[0][0]), Y(coords[0][1]));
-    for (let i = 1; i < coords.length; i++) {
-      c.lineTo(X(coords[i][0]), Y(coords[i][1]));
-    }
-    c.strokeStyle = 'rgba(235,235,225,0.7)';
-    c.lineWidth = Math.max(1, S(0.2));
-    c.setLineDash([S(3), S(5)]);
-    c.stroke();
-    c.setLineDash([]);
-  }
-}
-
-/**
- * Draw a filled plot polygon (semicircle, circle, rectangle).
- */
-function drawPlotSemicircle(
-  c: CanvasRenderingContext2D,
-  centreX: number,
-  centreZ: number,
-  radius: number,
-  facing: 'west' | 'east',
-  X: (x: number) => number,
-  Y: (z: number) => number,
-  S: (m: number) => number,
-  fillColor: string
-) {
-  c.beginPath();
-  const startAngle = facing === 'west' ? Math.PI / 2 : -Math.PI / 2;
-  const endAngle = facing === 'west' ? Math.PI * 1.5 : Math.PI / 2;
-  c.arc(X(centreX), Y(centreZ), S(radius), startAngle, endAngle);
-  c.closePath();
-  c.fillStyle = fillColor;
-  c.fill();
-}
-
-/**
- * Paint the map using real OSM-derived road geometry.
- */
 function paintRealMap(c: CanvasRenderingContext2D, size: number, cx: number, cz: number, ext: number, layer: Layer) {
   const xmin = cx - ext / 2, zmin = cz - ext / 2;
   const X = (x: number) => ((x - xmin) / ext) * size;
   const Y = (z: number) => ((z - zmin) / ext) * size;
   const S = (m: number) => (m / ext) * size;
-  const rect = (x0: number, z0: number, x1: number, z1: number, col: string) => {
-    c.fillStyle = col;
-    c.fillRect(X(x0), Y(z0), S(x1 - x0), S(z1 - z0));
-  };
   const R = rng(layer === 'near' ? 11 : layer === 'mid' ? 12 : 13);
+  const poly = (pts: [number, number][]) => { c.beginPath(); pts.forEach(([x, z], i) => (i ? c.lineTo(X(x), Y(z)) : c.moveTo(X(x), Y(z)))); c.closePath(); };
+  const line = (pts: [number, number][]) => { c.beginPath(); pts.forEach(([x, z], i) => (i ? c.lineTo(X(x), Y(z)) : c.moveTo(X(x), Y(z)))); };
 
-  // Base ground: urban/suburban mix
-  rect(xmin, zmin, xmin + ext, zmin + ext, '#85837a');
-
-  // Farmland/undeveloped edges (far from centre)
-  const farmlandDist = 400;
-  if (ext > farmlandDist) {
-    c.fillStyle = '#6f8d4c';
-    c.fillRect(0, 0, size, size);
-    // Central developed area
-    c.fillStyle = '#85837a';
-    c.beginPath();
-    c.arc(size / 2, size / 2, S(farmlandDist), 0, Math.PI * 2);
-    c.fill();
+  // Base: GIFT City is graded red-brown alluvial soil with dry scrub where nothing is built yet.
+  c.fillStyle = '#9a8a6c';
+  c.fillRect(0, 0, size, size);
+  // low-frequency dry-grass / bare-soil mottling so open land is not a flat colour
+  // broad tonal drift (graded vs. undisturbed soil), then many small faint patches
+  for (let i = 0; i < (layer === 'near' ? 120 : 260); i++) {
+    const x = xmin + R() * ext, z = zmin + R() * ext, r = 30 + R() * (layer === 'far' ? 260 : 120);
+    const g = c.createRadialGradient(X(x), Y(z), 0, X(x), Y(z), S(r));
+    const tone = R() < 0.5 ? '124,112,82' : '172,154,118';
+    g.addColorStop(0, `rgba(${tone},0.16)`); g.addColorStop(1, `rgba(${tone},0)`);
+    c.fillStyle = g; c.fillRect(X(x - r), Y(z - r), S(2 * r), S(2 * r));
+  }
+  // many small, faint patches: reads as scrub and bare soil, never as camouflage blobs
+  const blot = layer === 'far' ? 5000 : layer === 'mid' ? 9000 : 6000;
+  for (let i = 0; i < blot; i++) {
+    const x = xmin + R() * ext, z = zmin + R() * ext, r = (layer === 'near' ? 0.8 : 2) + Math.pow(R(), 2) * (layer === 'near' ? 5 : 14);
+    c.fillStyle = R() < 0.55 ? 'rgba(112,118,72,0.16)' : 'rgba(170,150,116,0.14)';
+    c.beginPath(); c.ellipse(X(x), Y(z), S(r), S(r * (0.5 + R() * 0.5)), R() * 3, 0, 6.3); c.fill();
   }
 
-  // Get road specs
-  const roads = getRoadSpecs();
-
-  // Draw all OSM roads
-  const roadKeys = [
-    'circle_ring',           // Large circular plot ring road
-    'boulevard_west',        // Main boulevard west
-    'boulevard_east',        // Main boulevard east  
-    'boulevard_outer_west',  // Outer boulevard
-    'south_loop_a',          // South loop roads
-    'south_loop_b',
-    'curved_road_west',      // Tower plot connector roads
-    'curved_road_sw',
-    'service_road_east',
-    'underpass_construction',
-  ];
-
-  for (const key of roadKeys) {
-    const road = roads.get(key);
-    if (road) {
-      drawRoadRibbon(c, road.coords, road.width, X, Y, S, layer);
+  // Land cover, drawn largest first so small polygons stay on top
+  for (const a of [...AREAS].sort((p, q) => q.areaM2 - p.areaM2)) {
+    if (!(a.kind in LAND) || a.areaM2 > 2_000_000) continue;
+    poly(a.pts); c.fillStyle = LAND[a.kind]; c.fill();
+    if (a.kind === 'grass' || a.kind === 'park') {
+      // mowing stripes and tonal variation inside lawns
+      c.save(); poly(a.pts); c.clip();
+      for (let k = 0; k < (layer === 'near' ? 60 : 20); k++) {
+        const p = a.pts[Math.floor(R() * a.pts.length)];
+        c.fillStyle = R() < 0.5 ? 'rgba(60,90,40,0.25)' : 'rgba(140,160,90,0.2)';
+        c.beginPath(); c.arc(X(p[0] + (R() - 0.5) * 40), Y(p[1] + (R() - 0.5) * 40), S(6 + R() * 14), 0, 6.3); c.fill();
+      }
+      c.restore();
     }
   }
 
-  // Large circular plot (Central Park area) - fill with park green
-  const circleRing = roads.get('circle_ring');
-  if (circleRing && circleRing.coords.length > 2) {
-    // Approximate centre from ring road coords
-    let sumX = 0, sumZ = 0;
-    for (const [x, z] of circleRing.coords) {
-      sumX += x;
-      sumZ += z;
-    }
-    const parkCx = sumX / circleRing.coords.length;
-    const parkCz = sumZ / circleRing.coords.length;
-    // Estimate radius from first point
-    const [px, pz] = circleRing.coords[0];
-    const parkRadius = Math.hypot(px - parkCx, pz - parkCz) - 15;
-
-    // Park fill
-    c.beginPath();
-    c.arc(X(parkCx), Y(parkCz), S(parkRadius), 0, Math.PI * 2);
-    c.fillStyle = '#5f7d3f';
-    c.fill();
-
-    // Tree canopy blotches
-    const nTrees = layer === 'far' ? 60 : layer === 'mid' ? 120 : 200;
-    const PR = rng(42);
-    for (let i = 0; i < nTrees; i++) {
-      const angle = PR() * Math.PI * 2;
-      const dist = PR() * parkRadius * 0.9;
-      const tx = parkCx + Math.cos(angle) * dist;
-      const tz = parkCz + Math.sin(angle) * dist;
-      const tr = 4 + PR() * 12;
-      c.fillStyle = PR() < 0.5 ? 'rgba(62,98,44,0.5)' : 'rgba(86,118,58,0.45)';
-      c.beginPath();
-      c.arc(X(tx), Y(tz), S(tr), 0, Math.PI * 2);
-      c.fill();
-    }
+  // Verges: a strip of dry grass beside every surfaced road (OSM roads here have planted shoulders)
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  for (const r of ROADS) {
+    if (!isSurfaced(r) || r.construction) continue;
+    line(r.pts); c.strokeStyle = r.cls === 'trunk' ? '#8e8b6a' : '#83895c';
+    c.lineWidth = S(r.width + 2 * (r.sidewalk + 3.5)); c.stroke();
+  }
+  // Construction corridors: compacted earth
+  for (const r of ROADS) {
+    if (!r.construction) continue;
+    line(r.pts); c.strokeStyle = '#a7967a'; c.lineWidth = S(r.width + 8); c.stroke();
+  }
+  // Under-road base, so mipmapped far layers read the road even where the 3D mesh is sub-pixel
+  for (const r of ROADS) {
+    if (!isSurfaced(r)) continue;
+    line(r.pts); c.strokeStyle = r.construction ? '#8f8574' : '#3b3c3e'; c.lineWidth = S(r.width); c.stroke();
   }
 
-  // JNS School block (north-northwest of tower, ~165m at bearing 22°)
-  const jnsX = Math.sin(22 * Math.PI / 180) * 165;
-  const jnsZ = -Math.cos(22 * Math.PI / 180) * 165;  // -z is north
-  const jnsSize = 60;
-  rect(jnsX - jnsSize / 2, jnsZ - jnsSize / 2, jnsX + jnsSize / 2, jnsZ + jnsSize / 2, '#a29f90');
-  // Building footprint
-  rect(jnsX - jnsSize / 2 + 8, jnsZ - jnsSize / 2 + 8, jnsX + jnsSize / 2 - 8, jnsZ + jnsSize / 2 - 8, '#9a9788');
+  // Building aprons: hard standing round every footprint
+  for (const b of FOOTPRINTS) {
+    c.save(); poly(b.pts); c.strokeStyle = '#a7a296'; c.lineWidth = S(14); c.lineJoin = 'round'; c.stroke(); c.restore();
+    poly(b.pts); c.fillStyle = '#8c887e'; c.fill();
+  }
 
-  // Plot 37C and tower site - stadium shape (semicircle west + rectangle east)
+  // Tower plot (Plot 37C): paved forecourt, planted west crescent, drop-off and ramp
   {
-    const L = SITE_LOOP;
-    const stadium = (off: number) => {
-      const r = L.r + off, xe = L.xe + off, rc = L.rc;
+    const P = PLOT;
+    const plot = () => {
       c.beginPath();
-      c.arc(X(0), Y(0), S(r), Math.PI / 2, Math.PI * 1.5);
-      c.lineTo(X(xe - rc), Y(-r));
-      c.arcTo(X(xe), Y(-r), X(xe), Y(-r + rc), S(rc));
-      c.lineTo(X(xe), Y(r - rc));
-      c.arcTo(X(xe), Y(r), X(xe - rc), Y(r), S(rc));
+      c.moveTo(X(0), Y(P.northZ));
+      c.lineTo(X(P.eastX), Y(P.northZ));
+      c.lineTo(X(P.eastX), Y(P.southZ));
+      c.lineTo(X(0), Y(P.southZ));
+      // west edge follows the curved connector
+      const a0 = Math.asin(Math.min(1, P.southZ / P.westR)), a1 = -Math.asin(Math.min(1, -P.northZ / P.westR));
+      c.lineTo(X(-Math.cos(a0) * P.westR), Y(Math.sin(a0) * P.westR));
+      c.arc(X(0), Y(0), S(P.westR), Math.PI - a0, Math.PI - a1, false);
       c.closePath();
     };
-
-    // Planting band both sides of the loop
-    c.lineJoin = 'round';
-    stadium(0);
-    c.strokeStyle = '#628343';
-    c.lineWidth = S(34);
-    c.stroke();
-
-    // Interior fill (paving)
-    stadium(0);
-    c.fillStyle = '#b4afa2';
-    c.fill();
-
-    c.save();
-    stadium(0);
-    c.clip();
-
-    // Paving texture
+    plot(); c.fillStyle = '#b8b2a4'; c.fill();
+    c.save(); plot(); c.clip();
     if (layer !== 'far') {
-      const step = layer === 'near' ? 2.4 : 9.6;
+      const step = layer === 'near' ? 1.2 : 4.8;
       const PR = rng(77);
-      for (let x = -70; x < 72; x += step) {
-        for (let z = -66; z < 68; z += step) {
-          const v = PR();
-          c.fillStyle = v < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(70,64,52,0.05)';
-          c.fillRect(X(x), Y(z), S(step), S(step));
-        }
+      for (let x = -P.westR; x < P.eastX; x += step) for (let z = P.northZ; z < P.southZ; z += step) {
+        c.fillStyle = PR() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(70,64,52,0.05)';
+        c.fillRect(X(x), Y(z), S(step), S(step));
       }
     }
-
-    // Drop-off apron
-    c.fillStyle = 'rgba(112,108,98,0.5)';
-    c.beginPath();
-    c.ellipse(X(8), Y(0), S(50), S(54), 0, 0, Math.PI * 2);
-    c.fill();
-
-    // East landscaped strip
-    c.fillStyle = '#7f9c55';
-    c.beginPath();
-    c.roundRect(X(24), Y(-54), S(30), S(108), S(10));
-    c.fill();
-
-    if (layer !== 'far') {
-      const LR = rng(31);
-      for (let q = 0; q < 120; q++) {
-        c.fillStyle = LR() < 0.5 ? 'rgba(70,104,44,0.3)' : 'rgba(150,176,96,0.28)';
-        c.beginPath();
-        c.ellipse(
-          X(26 + LR() * 26),
-          Y(-52 + LR() * 104),
-          S(2 + LR() * 5),
-          S(1.5 + LR() * 3.5),
-          LR() * 3,
-          0,
-          Math.PI * 2
-        );
-        c.fill();
-      }
-    }
-
-    // Entrance/exit ramps
-    c.fillStyle = '#3a3b3e';
-    c.fillRect(X(46), Y(-56), S(8), S(34));
-    c.fillRect(X(46), Y(22), S(8), S(34));
-
+    // planted crescent hugging the curved west boundary
+    c.beginPath(); c.arc(X(0), Y(0), S(P.westR - 4), Math.PI * 0.5, Math.PI * 1.5); c.arc(X(0), Y(0), S(P.westR - 16), Math.PI * 1.5, Math.PI * 0.5, true); c.closePath();
+    c.fillStyle = '#6b8a46'; c.fill();
+    // east lawn strip between the forecourt and the service road
+    c.fillStyle = '#6f8f48'; c.beginPath(); c.roundRect(X(28), Y(22), S(10), S(44), S(3)); c.fill();
+    c.beginPath(); c.roundRect(X(28), Y(P.northZ + 6), S(10), S(-28 - P.northZ), S(3)); c.fill();
+    // drop-off lay-by and basement ramp driveway
+    c.fillStyle = '#4a4b4c';
+    c.beginPath(); c.roundRect(X(DROPOFF.x0 + 4), Y(DROPOFF.z0), S(DROPOFF.x1 - DROPOFF.x0 - 4), S(DROPOFF.z1 - DROPOFF.z0), S(6)); c.fill();
+    c.fillRect(X(RAMP.x0), Y(RAMP.z0), S(RAMP.x1 - RAMP.x0), S(RAMP.z1 - RAMP.z0));
     c.restore();
-
-    // Loop road: kerb, carriageway, centre dashes
-    stadium(0);
-    c.strokeStyle = '#d2cdbf';
-    c.lineWidth = S(L.w + 1);
-    c.stroke();
-
-    stadium(0);
-    c.strokeStyle = '#2b2d30';
-    c.lineWidth = S(L.w);
-    c.stroke();
-
-    if (layer !== 'far') {
-      stadium(0);
-      c.strokeStyle = 'rgba(235,235,225,0.85)';
-      c.lineWidth = Math.max(1, S(0.22));
-      c.setLineDash([S(3), S(6)]);
-      c.stroke();
-      c.setLineDash([]);
-    }
-
-    // Zebra crossings
-    if (layer !== 'far') {
-      c.fillStyle = 'rgba(235,235,225,0.85)';
-      for (const zc of [-39, 39]) {
-        for (let s = -3.6; s <= 3.6; s += 1.8) {
-          c.fillRect(X(L.xe - 2.6), Y(zc + s), S(5.2), S(0.9));
-        }
-      }
-    }
   }
 
-  // Mirror D-plot to the south (approximate - semicircle facing east)
-  const mirrorDist = 150;  // ~150m south
-  drawPlotSemicircle(c, 30, mirrorDist, 45, 'east', X, Y, S, '#a8a498');
-
-  // Scattered building plots in developed area
-  const plotSeeds = [
-    { x: -180, z: 50, w: 80, h: 60 },
-    { x: -200, z: -80, w: 70, h: 70 },
-    { x: 150, z: -120, w: 90, h: 55 },
-    { x: 180, z: 80, w: 65, h: 75 },
-    { x: -120, z: 180, w: 85, h: 50 },
-  ];
-
-  for (const p of plotSeeds) {
-    // Plot paving
-    rect(p.x, p.z, p.x + p.w, p.z + p.h, '#9a9788');
-    // Building footprint
-    rect(p.x + 10, p.z + 10, p.x + p.w - 10, p.z + p.h - 10, '#a29f90');
-    // Landscape blotches
-    const PR = rng(p.x * 31 + p.z * 17);
-    const nb = layer === 'far' ? 8 : 20;
-    for (let g = 0; g < nb; g++) {
-      const gx = p.x + 5 + PR() * (p.w - 10);
-      const gz = p.z + 5 + PR() * (p.h - 10);
-      const gr = 3 + PR() * 5;
-      c.fillStyle = PR() < 0.5 ? 'rgba(62,98,44,0.5)' : 'rgba(86,118,58,0.45)';
-      c.beginPath();
-      c.arc(X(gx), Y(gz), S(gr), 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-
-  // Avenue trees along roads (far/mid only - near has 3D trees)
-  if (layer !== 'near') {
-    c.fillStyle = layer === 'far' ? 'rgba(52,84,40,0.7)' : 'rgba(58,92,44,0.5)';
-    const treeSpacing = layer === 'far' ? 20 : 15;
-    const treeRadius = layer === 'far' ? 5 : 4;
-
-    for (const road of roads.values()) {
-      if (road.coords.length < 2) continue;
-
-      // Sample points along road for tree placement
-      for (let i = 0; i < road.coords.length - 1; i++) {
-        const [x1, z1] = road.coords[i];
-        const [x2, z2] = road.coords[i + 1];
-        const dx = x2 - x1, dz = z2 - z1;
-        const len = Math.hypot(dx, dz);
-        if (len < 1) continue;
-
-        // Perpendicular offset for tree rows
-        const px = -dz / len, pz = dx / len;
-        const offset = road.width / 2 + 5;
-
-        const nTrees = Math.floor(len / treeSpacing);
-        for (let t = 0; t <= nTrees; t++) {
-          const frac = t / Math.max(1, nTrees);
-          const mx = x1 + dx * frac;
-          const mz = z1 + dz * frac;
-
-          // Trees on both sides
-          for (const side of [-1, 1]) {
-            const tx = mx + px * offset * side;
-            const tz = mz + pz * offset * side;
-            c.beginPath();
-            c.arc(X(tx), Y(tz), S(treeRadius), 0, Math.PI * 2);
-            c.fill();
-          }
-        }
-      }
-    }
-  }
-
-  // Surface noise/texture
+  // Surface speckle
   const speckCount = layer === 'near' ? 90000 : layer === 'mid' ? 40000 : 20000;
   for (let q = 0; q < speckCount; q++) {
     c.fillStyle = R() < 0.5 ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.035)';
@@ -489,6 +178,7 @@ function paintRealMap(c: CanvasRenderingContext2D, size: number, cx: number, cz:
     c.fillRect(R() * size, R() * size, s, s);
   }
 }
+
 
 // ============================================================================
 // LEGACY GRID (for ?site=legacy comparison)
@@ -762,6 +452,24 @@ const cloudShadowUniforms = {
  */
 function addCloudShadowShader(mat: MeshStandardMaterial) {
   mat.onBeforeCompile = (shader) => {
+    injectCloudShadow(shader);
+    // World-space detail grain. The canvas layers bottom out at ~0.14 m/px, so at eye level the
+    // soil smears; this adds clods and grit that fade out with distance (fwidth), never tiling.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+{
+  vec2 w = vWorldPos.xz;
+  float fw = length(fwidth(w));
+  float g1 = cloudNoise(w * 1.7), g2 = cloudNoise(w * 6.3 + 13.1), g3 = cloudHash(floor(w * 22.0));
+  float detail = 0.5 * g1 + 0.3 * g2 + 0.2 * g3;
+  float near = 1.0 - smoothstep(0.2, 2.5, fw);
+  diffuseColor.rgb *= mix(1.0, 0.72 + 0.56 * detail, near);
+}`);
+  };
+}
+
+/** Shader hook shared with the road surfaces so cloud shadows run continuously across them. */
+export function injectCloudShadow(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }) {
+  {
     // Add uniforms
     shader.uniforms.uCloudShadowStrength = cloudShadowUniforms.uCloudShadowStrength;
     shader.uniforms.uCloudShadowTime = cloudShadowUniforms.uCloudShadowTime;

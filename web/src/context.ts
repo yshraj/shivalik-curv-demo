@@ -1,14 +1,18 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Group,
-  InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
+  AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, Group,
+  InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Quality } from './config';
 import { buildBuildings, type BuildingSet, type Obstacle } from './buildings';
-import { buildGround, GRID, roadX, roadZ, type Ground } from './ground';
+import { buildGround, type Ground } from './ground';
+import { buildRoads, type Roads } from './roads';
+import { KEYS } from './rig';
+import { OCC, ROADS, STATS, TOWER_KEEP, RAMP, carriagewayClearance, isSurfaced, nearestRoad, occNear, offsetPolyline, polylineLength, polylineNormals, slicePolyline } from './site/network';
 import { buildTrees, type Trees } from './trees';
 import { buildProps, type Props } from './props';
 import { buildTraffic, type Traffic } from './traffic';
+import { validate } from './site/validate';
 
 export interface Context {
   group: Group;
@@ -18,7 +22,14 @@ export interface Context {
   setCloudShadow(strength: number, time: number): void;
   /** H5/H7: Update traffic with delta time and time-of-day index. */
   tickTraffic(dt: number, timeOfDay: number, reducedMotion: boolean): void;
+  /** Frustum test for traffic's off-screen gridlock recycling. */
+  setTrafficVisibility(test: (x: number, z: number) => boolean): void;
   tick(t: number): void;
+  /** Placed instances for the spatial validation suite (tests/spatial.spec.ts). */
+  validation(): unknown;
+  carSnapshot(): { x: number; z: number; h: number }[];
+  /** Debug: lane geometry and graph links. */
+  laneInfo(id: number): unknown;
   stats: {
     trees: number;
     buildings: number;
@@ -28,21 +39,35 @@ export interface Context {
     flowerBlobs: number;
     landmarkTris: number;
     proceduralTris: number;
+    roadTris: number;
+    junctionPads: number;
+    lanes: number;
+    osmBuildings: number;
+    illustrativeBuildings: number;
   };
   dispose(): void;
 }
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-/** Tower footprint + ramp zone kept free of trees. */
+/** Tower footprint and basement ramp kept free of trees (geometry from the GLB, see site/network.ts). */
 const KEEP_CLEAR: Obstacle[] = [
-  { x0: -40, x1: 36, z0: -48, z1: 58, h: 0 },
-  { x0: 4, x1: 22, z0: -90, z1: -40, h: 0 },
-  // Camera corridor. The scroll path runs along the southern ring road at eye
-  // height, so planting inside it puts a canopy through the lens; this band is
-  // the carriageway itself, which would not be planted in any case.
-  { x0: -140, x1: 290, z0: 60, z1: 112, h: 0 },
+  { ...TOWER_KEEP, h: 0 },
+  { ...RAMP, h: 0 },
 ];
+/**
+ * Camera corridor: where the scroll path runs below 15 m nothing tall may stand within 13 m of it,
+ * otherwise a canopy or a lamp passes through the lens. Derived from the rig's own keys.
+ */
+function cameraCorridor(): Obstacle[] {
+  const curve = new CatmullRomCurve3(KEYS.map((k) => new Vector3(...k.p)), false, 'centripetal');
+  const out: Obstacle[] = [];
+  for (let i = 0; i <= 160; i++) {
+    const p = curve.getPoint(i / 160);
+    if (p.y < 15) out.push({ x0: p.x - 13, x1: p.x + 13, z0: p.z - 13, z1: p.z + 13, h: 0 });
+  }
+  return out;
+}
 
 export async function buildContext(q: Quality, aniso: number, onStep?: (label: string) => void): Promise<Context> {
   const group = new Group();
@@ -51,6 +76,8 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   onStep?.('ground');
   const ground: Ground = buildGround(q.groundTex, q.nearTex, aniso);
   group.add(ground.group);
+  const roads: Roads = buildRoads(q.mobile);
+  group.add(roads.group);
   await frame();
 
   onStep?.('buildings');
@@ -59,7 +86,8 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   await frame();
 
   onStep?.('trees');
-  const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR);
+  const corridor = cameraCorridor();
+  const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor));
   group.add(trees.group);
   await frame();
 
@@ -70,12 +98,13 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
 
   // H5: Build moving traffic
   onStep?.('traffic');
-  const traffic: Traffic = buildTraffic(q.mobile, buildings.footprints);
+  const traffic: Traffic = buildTraffic(q.mobile);
   group.add(traffic.group);
   await frame();
 
   // street lamps and light pools
   let lampCount = 0;
+  let lamps2Out: { x: number; z: number; ry: number }[] = [];
   const disposables: { dispose(): void }[] = [];
   const headMat = new MeshBasicMaterial({ color: new Color('#fff0d8') });
   const poolMat = new MeshBasicMaterial({
@@ -84,18 +113,34 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   if (q.lamps) {
     onStep?.('lamps');
     const lamps: { x: number; z: number; ry: number }[] = [];
-    const span = 2;
-    for (let i = -span; i <= span + 1; i++) {
-      const rx = roadX(i), rz = roadZ(i);
-      for (let t = -330; t <= 330; t += 42) {
-        for (const off of [-13.8, 13.8]) {
-          lamps.push({ x: rx + off, z: t, ry: off < 0 ? 0 : Math.PI });
-          lamps.push({ x: t, z: rz + off, ry: off < 0 ? Math.PI / 2 : -Math.PI / 2 });
+    // On every sidewalk of a surfaced road near the site, at the kerb, arm over the carriageway.
+    const blockedByCorridor = (x: number, z: number) => corridor.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1);
+    for (const r of ROADS) {
+      if (!isSurfaced(r) || r.construction || r.sidewalk <= 0) continue;
+      const L = polylineLength(r.pts), nr = polylineNormals(r.pts);
+      const pitch = r.cls === 'tertiary' || r.cls === 'trunk' ? 34 : 40;
+      for (const side of [1, -1]) {
+        if ((side > 0 && !r.walkLeft) || (side < 0 && !r.walkRight)) continue;
+        // a road narrower than two arm reaches is lit from one side only, otherwise opposite arms
+        // meet over the lane and read as a gantry; wider roads stagger the two sides half a pitch
+        if (r.width < 9 && side < 0 && r.walkLeft) continue;
+        const line = offsetPolyline(r.pts, side * (r.width / 2 + 0.7), nr);
+        for (let t = side > 0 ? pitch / 2 : pitch; t < L - 6; t += pitch) {
+          const seg = slicePolyline(line, t, t + 1);
+          if (seg.length < 2) continue;
+          const p = seg[0], q2 = seg[seg.length - 1];
+          if (Math.hypot(p[0], p[1]) > 380 || occNear(p[0], p[1], 5, OCC.JUNCTION) || occNear(p[0], p[1], 1, OCC.BUILDING) || blockedByCorridor(p[0], p[1])) continue;
+          // twin carriageways: never stand a pole on the neighbouring road
+          if (carriagewayClearance(p[0], p[1], 30) < 0.3 || nearestRoad(p[0], p[1], 30, (o) => o !== r && isSurfaced(o)).edge < 1.5) continue;
+          const tl = Math.hypot(q2[0] - p[0], q2[1] - p[1]) || 1;
+          const nx = (q2[1] - p[1]) / tl * side, nz = -(q2[0] - p[0]) / tl * side; // outward from the road
+          lamps.push({ x: p[0], z: p[1], ry: Math.atan2(nz, -nx) });
         }
       }
     }
-    const lamps2 = lamps.filter((l) => Math.hypot(l.x, l.z) < 340 && !isInsideIntersection(l.x, l.z));
+    const lamps2 = lamps;
     lampCount = lamps2.length;
+    lamps2Out = lamps2;
     const pole = new CylinderGeometry(0.1, 0.16, 9, 6).translate(0, 4.5, 0).toNonIndexed();
     const arm = new BoxGeometry(3.2, 0.12, 0.12).translate(1.6, 9, 0).toNonIndexed();
     pole.deleteAttribute('uv'); arm.deleteAttribute('uv');
@@ -114,7 +159,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
       m.copy(r).setPosition(l.x, 0, l.z);
       poles.setMatrixAt(i, m);
       heads.setMatrixAt(i, m);
-      // pool lands under the arm head, 3 m toward the carriageway
+      // pool lands under the arm head, 3.1 m out along the arm (local +x after rotation ry)
       const px = l.x + Math.cos(l.ry) * 3.1, pz = l.z - Math.sin(l.ry) * 3.1;
       pools.setMatrixAt(i, new Matrix4().makeTranslation(px, 0.08, pz));
     });
@@ -135,6 +180,11 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
       lamps: lampCount,
       landmarkTris: buildings.stats.landmarkTris,
       proceduralTris: buildings.stats.proceduralTris,
+      roadTris: roads.stats.triangles,
+      junctionPads: roads.stats.pads,
+      lanes: traffic.stats.lanes,
+      osmBuildings: buildings.stats.osm,
+      illustrativeBuildings: buildings.stats.illustrative,
       ...props.stats,
       cars: props.stats.cars + traffic.stats.cars,  // H5: Include moving traffic count
     },
@@ -152,21 +202,22 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
       ground.setCloudShadow(strength, time);
     },
     /** H5/H7: Update traffic with delta time and time-of-day index. */
+    setTrafficVisibility(test: (x: number, z: number) => boolean) { traffic.setVisibility(test); },
     tickTraffic(dt: number, timeOfDay: number, reducedMotion: boolean) {
       traffic.tick(dt, timeOfDay, reducedMotion);
     },
     tick(t) { trees.tick(t); },
+    carSnapshot() { return traffic.snapshot(); },
+    laneInfo(id: number) { const l = traffic.graph.lanes[id]; return l && { id, road: l.road.id, cls: l.road.cls, oneway: l.road.oneway, width: l.road.width, from: l.from, to: l.to, next: l.next, len: l.len, a: l.pts[0], b: l.pts[l.pts.length - 1] }; },
+    validation() {
+      const snap = { buildings: buildings.placed, trees: trees.positions, lamps: lamps2Out, cars: traffic.snapshot(), parked: props.parked };
+      return { network: STATS, recycledStuck: traffic.recycledStuck, ...validate(snap, traffic.graph) };
+    },
     dispose() {
-      ground.dispose(); buildings.dispose(); trees.dispose(); props.dispose(); traffic.dispose();
+      ground.dispose(); roads.dispose(); buildings.dispose(); trees.dispose(); props.dispose(); traffic.dispose();
       headMat.dispose(); poolMat.dispose(); disposables.forEach((d) => d.dispose());
     },
   };
-}
-
-function isInsideIntersection(x: number, z: number) {
-  const dx = ((x - GRID.ox) % GRID.px + GRID.px) % GRID.px, dz = ((z - GRID.oz) % GRID.pz + GRID.pz) % GRID.pz;
-  const nx = Math.min(dx, GRID.px - dx), nz = Math.min(dz, GRID.pz - dz);
-  return nx < 19 && nz < 19;
 }
 
 function radial() {

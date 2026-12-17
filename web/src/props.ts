@@ -3,7 +3,14 @@ import {
   IcosahedronGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GRID, PLAZA_PANELS, rng, roadX, roadZ } from './ground';
+import { rng } from './ground';
+import {
+  AREAS, DROPOFF, OCC, PLOT, RAMP, ROADS, isSurfaced, occNear, offsetPolyline, orientedRect, pointInPolygon,
+  polylineLength, polylineNormals, slicePolyline,
+} from './site/network';
+
+/** Lawn panels on the east forecourt of the plot, between the drop-off and the plot edge [x0, x1, z0, z1]. */
+export const PLAZA_PANELS: [number, number, number, number][] = [[27, 38, 20, 52], [27, 38, -52, -22]];
 import { KEYS } from './rig';
 import type { Obstacle } from './buildings';
 
@@ -86,6 +93,7 @@ function benchGeometry() {
 export interface Props {
   group: Group;
   stats: { cars: number; furniture: number; flowerBlobs: number };
+  parked: { x: number; z: number; ry: number }[];
   setNight(lamp: number): void;
   dispose(): void;
 }
@@ -105,31 +113,29 @@ export function buildProps(mobile: boolean, obstacles: Obstacle[]): Props {
   const m4 = new Matrix4(), qq = new Quaternion(), up = new Vector3(0, 1, 0), one = new Vector3(1, 1, 1), pos = new Vector3();
 
   // ---------- vehicles ----------
-  const PAINT = ['#f1f1ee', '#f1f1ee', '#f1f1ee', '#e4e5e7', '#c4c7cc', '#8e9399', '#2b2e33', '#1c1e22', '#9c2a2a', '#2e4f8f', '#cfc3a6', '#5d6b5a'];
+  const PAINT = ['#f1f1ee', '#f1f1ee', '#f1f1ee', '#e4e5e7', '#c4c7cc', '#8e9399', '#2b2e33', '#1c1e22', '#7d1f22', '#2e4f8f', '#cfc3a6', '#5d6b5a'];
+  // Parked cars only where OSM maps parking, plus a few waiting in the CURV drop-off lay-by.
   const cars: { x: number; z: number; ry: number; c: string; s: number }[] = [];
-  const radius = mobile ? 200 : 340;
-  const span = 2;
-  const lanes: [number, number][] = [[-10.6, 1], [-5.4, 1], [5.4, -1], [10.6, -1]];
-  for (let i = -span; i <= span + 1; i++) {
-    for (const ew of [true, false]) {
-      const rc = ew ? roadZ(i) : roadX(i);
-      const gridStep = ew ? GRID.px : GRID.pz, gridOrg = ew ? GRID.ox : GRID.oz;
-      for (const [lane, dir] of lanes) {
-        let t = -radius + R() * 20;
-        while (t < radius) {
-          t += 13 + R() * R() * 70;
-          const d = (((t - gridOrg) % gridStep) + gridStep) % gridStep;
-          const near = Math.min(d, gridStep - d);
-          if (near < 22) continue; // keep junction boxes clear
-          const x = ew ? t : rc + lane, z = ew ? rc + lane : t;
-          if (Math.hypot(x, z) > radius) continue;
-          if (nearCamera(x, z, 12)) continue;
-          const ry = ew ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2);
-          cars.push({ x, z, ry, c: PAINT[Math.floor(R() * PAINT.length)], s: 0.94 + R() * 0.16 });
+  for (const a of AREAS) {
+    if (a.kind !== 'parking' || Math.hypot(a.pts[0][0], a.pts[0][1]) > (mobile ? 400 : 1200)) continue;
+    const r = orientedRect(a.pts);
+    const c = Math.cos(-r.ry), sn = Math.sin(-r.ry);
+    // bays 2.5 x 5 m in double rows with a 6 m aisle, along the lot's long axis
+    const longX = r.w >= r.d;
+    const L = longX ? r.w : r.d, W = longX ? r.d : r.w;
+    for (let row = -W / 2 + 2.8; row < W / 2 - 2.5; row += 16) {
+      for (const side of [0, 5.4]) {
+        for (let t = -L / 2 + 2; t < L / 2 - 2; t += 2.6) {
+          if (R() < 0.3) continue;
+          const lu = longX ? t : row + side, lv = longX ? row + side : t;
+          const x = r.cx + lu * c - lv * sn, z = r.cz + lu * sn + lv * c;
+          if (!pointInPolygon(x, z, a.pts) || occNear(x, z, 2, OCC.CARRIAGEWAY | OCC.BUILDING)) continue;
+          cars.push({ x, z, ry: r.ry + (longX ? Math.PI / 2 : 0) + (side ? Math.PI : 0), c: PAINT[Math.floor(R() * PAINT.length)], s: 0.94 + R() * 0.12 });
         }
       }
     }
   }
+  for (const z of [-9, 1.5]) cars.push({ x: (DROPOFF.x0 + DROPOFF.x1) / 2 + 3, z, ry: Math.PI / 2, c: PAINT[Math.floor(R() * PAINT.length)], s: 1 });
   const carGeo = carGeometry(), lightGeo = lightsGeometry();
   const carMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.55, envMapIntensity: 1.2 });
   const lightMat = new MeshBasicMaterial({ vertexColors: true });
@@ -153,21 +159,32 @@ export function buildProps(mobile: boolean, obstacles: Obstacle[]): Props {
   const benchMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
   const benches: { x: number; z: number; ry: number }[] = [];
   const bollards: { x: number; z: number }[] = [];
-  // plaza: benches on the south edge of the lawns facing the entrance side, bollards along the kerb
+  // plaza: benches facing the lawns, bollards along the plot edge with gaps for the driveways
   for (const [x0, x1, z0, z1] of PLAZA_PANELS) {
-    const south = z1 > 0 ? z1 + 2.2 : z0 - 2.2;
-    const ry = z1 > 0 ? 0 : Math.PI;
-    for (let x = x0 + 6; x < x1 - 4; x += 9) benches.push({ x, z: south, ry });
+    for (let z = z0 + 4; z < z1 - 3; z += 8) benches.push({ x: x0 - 1.6, z, ry: Math.PI / 2 });
+    void x1;
   }
-  for (let z = -46; z <= 46; z += 4.6) bollards.push({ x: 23, z });
+  for (let z = PLOT.northZ + 4; z <= PLOT.southZ - 4; z += 4.6) {
+    if (z > DROPOFF.z0 - 4 && z < DROPOFF.z1 + 4) continue;
+    if (z < RAMP.z1 + 2 && z > RAMP.z0) continue;
+    bollards.push({ x: PLOT.eastX - 0.6, z });
+  }
   if (!mobile) {
-    // streets: a bench at the outer edge of the footpath roughly every 50 m
-    for (let i = -1; i <= 2; i++) {
-      for (let t = -200; t <= 200; t += 52) {
-        for (const off of [-17, 17]) {
-          const a = { x: roadX(i) + off, z: t + R() * 8, ry: off < 0 ? Math.PI / 2 : -Math.PI / 2 };
-          const b = { x: t + R() * 8, z: roadZ(i) + off, ry: off < 0 ? 0 : Math.PI };
-          for (const p of [a, b]) if (!inBuilding(p.x, p.z) && !nearCamera(p.x, p.z, 8) && Math.hypot(p.x, p.z) < 260) benches.push(p);
+    // streets: a bench at the back of the sidewalk roughly every 60 m on the main roads near the plot
+    for (const r of ROADS) {
+      if (!isSurfaced(r) || r.sidewalk < 2.5 || r.construction) continue;
+      const L = polylineLength(r.pts), nr = polylineNormals(r.pts);
+      for (const side of [1, -1]) {
+        if ((side > 0 && !r.walkLeft) || (side < 0 && !r.walkRight)) continue;
+        const line = offsetPolyline(r.pts, side * (r.width / 2 + r.sidewalk - 0.5), nr);
+        for (let t = 20 + R() * 20; t < L - 20; t += 60) {
+          const seg = slicePolyline(line, t, t + 1);
+          if (seg.length < 2) continue;
+          const [p, q2] = [seg[0], seg[seg.length - 1]];
+          if (Math.hypot(p[0], p[1]) > 280 || nearCamera(p[0], p[1], 8) || inBuilding(p[0], p[1]) || occNear(p[0], p[1], 6, OCC.JUNCTION) || occNear(p[0], p[1], 1, OCC.CARRIAGEWAY)) continue;
+          // seat faces the road: bench local -z (backrest) points away from the carriageway
+          const h = Math.atan2(q2[1] - p[1], q2[0] - p[0]);
+          benches.push({ x: p[0], z: p[1], ry: -h + (side > 0 ? Math.PI : 0) });
         }
       }
     }
@@ -209,21 +226,6 @@ export function buildProps(mobile: boolean, obstacles: Obstacle[]): Props {
     beds.push({ x: (ix0 + ix1) / 2, z: iz1 - 1.8, ry: 0, len: ix1 - ix0 - 3, tone });
     beds.push({ x: (ix0 + ix1) / 2, z: iz0 + 1.8, ry: 0, len: ix1 - ix0 - 3, tone: (tone + 2) % 5 });
   }
-  // medians of the nearer roads: a flower patch roughly every 28 m
-  if (!mobile) {
-    for (let i = -1; i <= 2; i++) {
-      for (let t = -190; t <= 190; t += 28) {
-        const jx = roadX(i), jz = roadZ(i);
-        const near = (d: number, gs: number) => { const m = (((d - 0) % gs) + gs) % gs; return Math.min(m, gs - m); };
-        const cand = [{ x: jx, z: t, ry: Math.PI / 2 }, { x: t, z: jz, ry: 0 }];
-        for (const c of cand) {
-          if (nearCamera(c.x, c.z, 10) || inBuilding(c.x, c.z) || Math.hypot(c.x, c.z) > 220) continue;
-          if (near(c.ry === 0 ? c.x - GRID.ox : c.z - GRID.oz, c.ry === 0 ? GRID.px : GRID.pz) < 30) continue;
-          beds.push({ x: c.x, z: c.z, ry: c.ry, len: 9, tone: Math.floor(R() * 5) });
-        }
-      }
-    }
-  }
   const hedgeMesh = new InstancedMesh(hedgeGeo, hedgeMat, hedges.length);
   hedges.forEach((h, i) => {
     qq.setFromAxisAngle(up, h.ry);
@@ -236,9 +238,10 @@ export function buildProps(mobile: boolean, obstacles: Obstacle[]): Props {
   disposables.push(hedgeGeo, hedgeMat);
 
   // ---------- flower beds ----------
+  // Bed planting as it reads at 30-150 m: mostly foliage with muted flower colour, not candy.
   const TONES = [
-    ['#e0509a', '#f08cbc', '#b83a7e'], ['#f2c230', '#ffdf6e', '#e0a21a'], ['#f4f0e6', '#ffffff', '#dcd6c4'],
-    ['#ee7a2c', '#ffa860', '#d0581a'], ['#8a56c8', '#b08ae0', '#6a3ea8'],
+    ['#a8577a', '#7a8a4a', '#5f7a3c'], ['#c9a441', '#6f8848', '#58733a'], ['#d9d4c6', '#6d8646', '#5a7238'],
+    ['#b86a3e', '#6c8545', '#56703a'], ['#80628f', '#6b8444', '#55703a'],
   ];
   const blobGeo = new IcosahedronGeometry(1, 0);
   const blobMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
@@ -266,6 +269,7 @@ export function buildProps(mobile: boolean, obstacles: Obstacle[]): Props {
 
   return {
     group,
+    parked: cars.map((c) => ({ x: c.x, z: c.z, ry: c.ry })),
     stats: { cars: cars.length, furniture: benches.length + bollards.length + hedges.length, flowerBlobs: blobs.length },
     setNight(lamp) { lightMat.color.setScalar(0.3 + lamp * 2.4); },
     dispose() { disposables.forEach((d) => d.dispose()); },
