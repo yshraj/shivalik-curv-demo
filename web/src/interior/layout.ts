@@ -1,6 +1,6 @@
 /**
  * Deterministic plan for one floor: plate outline, core, atrium, two meeting rooms with a sliding-free
- * hinged door, desk clusters, sofas, planters, a reception counter and ceiling light positions.
+ * hinged door, desk bench pods, sofas, planters, a reception counter and ceiling light positions.
  * The same level always gives the same plan. Furniture sizes are ESTIMATED typical office sizes.
  */
 import type { InteriorLib } from './lib';
@@ -25,8 +25,9 @@ export interface Layout {
   lookAt: Pt;
 }
 
-/** Desk footprint in plan (ESTIMATED): a 1.6 m desk with a chair, one cluster per footprint. */
-const DESK_HX = 0.85, DESK_HZ = 1.0;
+/** Bench pod footprint in plan (ESTIMATED): four 1.55 m desks back to back with their chairs. */
+const DESK_HX = 1.65, DESK_HZ = 1.55;
+const POD_STEP_X = 4.1, POD_STEP_Z = 4.0, MAX_PODS = 22;
 const SOFA_HX = 0.95, SOFA_HZ = 0.45;
 const PLANTER_H = 0.32; // half size of a planter footprint (ESTIMATED)
 const ROOM_HX = 2.7, ROOM_HZ = 1.8;
@@ -92,11 +93,20 @@ export function buildLayout(level: number, lib: InteriorLib): Layout {
   const table = rooms[0] ? { cx: rooms[0].box.cx, cz: rooms[0].box.cz + 0.2, hx: 1.2, hz: 0.55, yaw: 0 as const } : null;
   if (table) addBox(table);
 
-  const deskClusters: Box[] = [];
-  for (let i = 0; i < 40 && deskClusters.length < 12; i++) {
-    const b = place(DESK_HX, DESK_HZ, WALL_CLEAR, 60);
-    if (b) { deskClusters.push(b); addBox(b); }
+  // Pods stand on a fixed grid, so the rows line up as they do in a real office. Of a few grid origins,
+  // the one that fits the most pods is used.
+  let pods: Box[] = [];
+  for (let oz = 0; oz < 4; oz++) for (let ox = 0; ox < 4; ox++) {
+    const fit: Box[] = [];
+    for (let z = minZ + DESK_HZ + 0.6 + (oz * POD_STEP_Z) / 4; z < maxZ && fit.length < MAX_PODS; z += POD_STEP_Z) {
+      for (let x = minX + DESK_HX + 0.6 + (ox * POD_STEP_X) / 4; x < maxX && fit.length < MAX_PODS; x += POD_STEP_X) {
+        if (rectClear(x, z, DESK_HX, DESK_HZ, 0.6)) fit.push({ cx: x, cz: z, hx: DESK_HX, hz: DESK_HZ, yaw: 0 });
+      }
+    }
+    if (fit.length > pods.length) pods = fit;
   }
+  const deskClusters = pods;
+  for (const b of deskClusters) addBox(b);
   const sofas: Box[] = [];
   for (let i = 0; i < 2; i++) {
     const b = place(SOFA_HX, SOFA_HZ, 1.0, 80);
@@ -127,11 +137,18 @@ export function buildLayout(level: number, lib: InteriorLib): Layout {
       if (c > best) { best = c; spawn = { x, z }; }
     }
   }
-  // look across the plate at the glass farthest from the spawn, so the window view fills the first frame
+  // face the longest clear view: core walls block a sight line, desks and the low atrium rail do not
+  const walls = core.flatMap((t) => segsOfPoly(t));
+  const plate = segsOfPoly(outline);
   let lookAt: Pt = outline[0], far = -1;
-  for (const p of outline) {
-    const d = Math.hypot(p.x - spawn.x, p.z - spawn.z);
-    if (d > far) { far = d; lookAt = p; }
+  for (let k = 0; k < 72; k++) {
+    const dx = Math.cos((k * Math.PI) / 36), dz = Math.sin((k * Math.PI) / 36);
+    let d = 1;
+    for (; d < 60; d += 0.5) {
+      const ray: Seg = { ax: spawn.x, az: spawn.z, bx: spawn.x + dx * d, bz: spawn.z + dz * d, on: true };
+      if (walls.some((w) => segsIntersect(ray, w)) || plate.some((w) => segsIntersect(ray, w))) break;
+    }
+    if (d > far) { far = d; lookAt = { x: spawn.x + dx * d, z: spawn.z + dz * d }; }
   }
   return { level, outline, atrium, core, col, rooms, table, deskClusters, sofas, planters, counter, lights, spawn, lookAt };
 }

@@ -517,7 +517,8 @@ async function run() {
     if (bootProgress === P) bootProgress = null;
   }
 }
-addEventListener('pagehide', () => { interior.dispose(); towerCtl.abort(); loader.cancel(); });
+// a page kept in the back/forward cache comes back as it was, so the walkthrough is only torn down for good
+addEventListener('pagehide', (e) => { if (!e.persisted) interior.dispose(); towerCtl.abort(); loader.cancel(); });
 // ---------- loop ----------
 /**
  * M3: Quality Controller (Iteration 6)

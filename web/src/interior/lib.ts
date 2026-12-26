@@ -18,6 +18,7 @@ export interface InteriorLib {
   FLOOR_TO_FLOOR: number;
   EYE_HEIGHT: number;
   mullionSpacing: number;
+  topLevel: number;
 }
 
 export function makeLib(): InteriorLib {
@@ -33,5 +34,6 @@ export function makeLib(): InteriorLib {
     FLOOR_TO_FLOOR: L.FLOOR_TO_FLOOR,
     EYE_HEIGHT: L.EYE_HEIGHT,
     mullionSpacing: TOWER_PARAMS.mullionSpacing,
+    topLevel: L.TOP_LEVEL,
   };
 }

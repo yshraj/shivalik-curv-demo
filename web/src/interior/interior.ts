@@ -6,15 +6,16 @@
  */
 import {
   Camera, Color, CubeCamera, DirectionalLight, Group, HalfFloatType, HemisphereLight, LinearFilter, Matrix4, PerspectiveCamera,
-  Quaternion, Scene, Vector3, WebGLCubeRenderTarget,
+  PMREMGenerator, Quaternion, Scene, Vector3, WebGLCubeRenderTarget, type WebGLRenderTarget,
 } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { InteriorDeps } from './index';
 import type { InteriorUi } from '../floorPanel';
 import type { TodState } from '../tod';
 import { buildLayout } from './layout';
 import type { InteriorLib } from './lib';
 import { buildRoom, type RoomBuild } from './build';
-import type { Collider, Seg } from './walk';
+import { distPtSeg, type Collider, type Seg } from './walk';
 import type { Layout } from './layout';
 
 const FLY_S = 1.1;     // camera ease from the tower view to the floor
@@ -46,6 +47,9 @@ export class Room {
   private cubeRT: WebGLCubeRenderTarget | null = null;
   private cube: CubeCamera | null = null;
   private centre = new Vector3();
+  /** Neutral indoor image-based light. The exterior sky map must not light a room through its ceiling. */
+  private envRT: WebGLRenderTarget | null = null;
+  private gtaoWas = false;
   private capKey = NaN; private lastKey = NaN; private keyChangedAt = 0;
   private yaw = 0; private pitch = 0; private x = 0; private z = 0; private eyeY = 0;
   private keys = new Set<string>();
@@ -109,6 +113,7 @@ export class Room {
     this.eyeY = this.lib.floorY(level) + this.lib.EYE_HEIGHT;
     this.centre.set(L.spawn.x, this.eyeY, L.spawn.z);
     this.ensureCube();
+    this.ensureEnv();
     this.capture();
     this.B = buildRoom(L, this.cubeRT!.texture, this.centre, this.lowQ, this.lib);
     this.iScene.add(this.B.group);
@@ -218,12 +223,22 @@ export class Room {
     if (on) {
       this.saved = { scene: rp.scene, camera: rp.camera, gScene: g?.scene ?? null, gCam: g?.camera ?? null };
       rp.scene = this.iScene; rp.camera = this.iCam;
-      if (g) { g.scene = this.iScene; g.camera = this.iCam; }
+      // screen-space AO treats the glass partitions as solid and its radius is tuned for the tower: off indoors
+      if (g) { g.scene = this.iScene; g.camera = this.iCam; this.gtaoWas = g.enabled; g.enabled = false; }
     } else if (this.saved) {
       rp.scene = this.saved.scene; rp.camera = this.saved.camera;
-      if (g) { g.scene = this.saved.gScene ?? this.deps.scene; g.camera = this.saved.gCam ?? this.deps.camera; }
+      if (g) { g.scene = this.saved.gScene ?? this.deps.scene; g.camera = this.saved.gCam ?? this.deps.camera; g.enabled = this.gtaoWas; }
       this.saved = null;
     }
+  }
+
+  private ensureEnv() {
+    if (this.envRT) return;
+    const pmrem = new PMREMGenerator(this.deps.renderer);
+    const room = new RoomEnvironment();
+    this.envRT = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
   }
 
   private ensureCube() {
@@ -257,15 +272,15 @@ export class Room {
     this.sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(60).add(this.centre);
     this.sun.target.position.copy(this.centre);
     this.sun.color.copy(s.sunColor);
-    this.sun.intensity = s.sunInt * 0.3 * (1 - s.night);
-    this.hemi.color.set('#fff4e4'); this.hemi.groundColor.set('#8c8373'); this.hemi.intensity = s.hemiInt * 0.9;
-    this.iScene.environment = this.deps.scene.environment;
-    this.iScene.environmentIntensity = s.envInt * 0.45;
+    this.sun.intensity = s.sunInt * 0.12 * (1 - s.night);
+    this.hemi.color.set('#fff8ee'); this.hemi.groundColor.set('#b7a48c'); this.hemi.intensity = 0.45 - 0.2 * s.night;
+    this.iScene.environment = this.envRT?.texture ?? null;
+    this.iScene.environmentIntensity = 0.42 - 0.22 * s.night;
     this.iScene.background = (this.iScene.background instanceof Color ? this.iScene.background : new Color()).copy(s.horizon);
     if (this.B) {
-      const k = 0.45 + 0.55 * s.night;
-      this.B.ceilingMat.color.set('#fff1d6').multiplyScalar(k);
-      for (const l of this.B.lights) l.intensity = 5 + 12 * s.night;
+      // values above 1 make the fittings read as light sources after tone mapping
+      this.B.ceilingMat.color.set('#fff3dc').multiplyScalar(2.2 + 0.6 * s.night);
+      for (const l of this.B.lights) l.intensity = 6 + 12 * s.night;
     }
   }
 
@@ -280,8 +295,12 @@ export class Room {
     // door: ease toward its target, then move its collider with it
     for (const dr of this.door) {
       const want = dr.target;
-      dr.a = this.reduce ? want : dr.a + (want - dr.a) * Math.min(1, d * DOOR_RATE);
-      if (Math.abs(want - dr.a) < 1e-3) dr.a = want;
+      let a = this.reduce ? want : dr.a + (want - dr.a) * Math.min(1, d * DOOR_RATE);
+      if (Math.abs(want - a) < 1e-3) a = want;
+      // the leaf waits rather than swing into the visitor, who could not step out of it
+      const leaf = { ax: dr.seg.ax, az: dr.seg.az, bx: dr.hingeX + DOOR_W * Math.cos(a), bz: dr.hingeZ - DOOR_W * Math.sin(a), on: true };
+      if (a !== dr.a && distPtSeg(this.x, this.z, leaf) < BODY_R) continue;
+      dr.a = a;
       dr.pivot.rotation.y = dr.a;
       dr.seg.bx = dr.hingeX + DOOR_W * Math.cos(dr.a);
       dr.seg.bz = dr.hingeZ - DOOR_W * Math.sin(dr.a);
@@ -429,6 +448,7 @@ export class Room {
       this.B = null;
     }
     this.cubeRT?.dispose(); this.cubeRT = null; this.cube = null;
+    this.envRT?.dispose(); this.envRT = null; this.iScene.environment = null;
     this.door = [];
     this.col = null;
     this.plan = null;

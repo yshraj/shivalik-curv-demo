@@ -83,6 +83,7 @@ export function installInterior(deps: InteriorDeps): Interior {
     return (loading ??= import('./interior').then((m) => {
       const r = new m.Room(deps, ui!, lib);
       room = r;
+      if (disposed) r.destroy(); // the page let go of the walkthrough while its code was loading
       return r;
     }));
   }
@@ -91,7 +92,15 @@ export function installInterior(deps: InteriorDeps): Interior {
     if (disposed) return;
     pendingLevel = level;
     void load().then((r) => {
-      if (pendingLevel !== null && r.state === 'idle') { const l = pendingLevel; pendingLevel = null; r.enter(l); }
+      if (!disposed && pendingLevel !== null && r.state === 'idle') { const l = pendingLevel; pendingLevel = null; r.enter(l); }
+    }).catch((e) => {
+      console.warn('floor view did not load', e);
+      loading = null; pendingLevel = null; // let the next Enter try again
+      if (disposed || !ui) return;
+      const hint = ui.hint;
+      hint.textContent = 'The floor view could not load. Check the connection and try again.';
+      hint.hidden = false;
+      setTimeout(() => { if (!inside()) hint.hidden = true; }, 5000);
     });
   }
 
