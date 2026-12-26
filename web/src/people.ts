@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Float32BufferAttribute, Group, IcosahedronGeometry,
-  InstancedMesh, Matrix4, MeshStandardMaterial, Vector3,
+  BoxGeometry, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, Float32BufferAttribute, Group, IcosahedronGeometry,
+  InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './ground';
@@ -41,6 +41,19 @@ function part(g: BufferGeometry, x: number, y: number, z: number, ratio: number,
   return n;
 }
 
+/** Soft radial gradient for the contact shadow under each figure: dark at the feet, clear at the rim. */
+function contactTexture(): CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c = cv.getContext('2d')!;
+  const gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = gr; c.fillRect(0, 0, 64, 64);
+  const t = new CanvasTexture(cv);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
 /** Limb geometry with its pivot at the origin (top end), so a rotation swings it from the joint. */
 function limb(r0: number, r1: number, len: number) { return new CylinderGeometry(r0, r1, len, 6, 1, true).translate(0, -len / 2, 0); }
 
@@ -51,16 +64,18 @@ function limb(r0: number, r1: number, len: number) { return new CylinderGeometry
  */
 function figure(walking: boolean): { shirt: BufferGeometry; trousers: BufferGeometry; skin: BufferGeometry } {
   const shirt: BufferGeometry[] = [], trousers: BufferGeometry[] = [], skin: BufferGeometry[] = [];
-  const sw = walking ? 0.2 : 0;   // swing of the leg (hip) and arm (shoulder), radians
+  const sw = walking ? 0.36 : 0;  // swing of the leg (hip) and arm (shoulder), radians: a readable stride at distance
   for (const side of [-1, 1]) {
     // legs pivot at the hip; the walking leg swings forward/back, the other opposite
     trousers.push(part(limb(0.075, 0.065, 0.8), side * 0.09, 0.86, 0, RATIO.trousers, side * sw * 0.5, 0));
-    trousers.push(part(new BoxGeometry(0.1, 0.07, 0.24), side * 0.09 + 0, 0.035, 0.04 + (walking ? side * 0.06 : 0), RATIO.shoes));
+    // the foot sits at the end of the swung leg: 0.8 m below the hip, rotated by the leg's own angle
+    trousers.push(part(new BoxGeometry(0.1, 0.07, 0.24), side * 0.09 + 0, 0.035, 0.04 - (walking ? 0.8 * Math.sin(side * sw * 0.5) : 0), RATIO.shoes));
     // arms pivot at the shoulder and swing opposite the legs
     shirt.push(part(limb(0.05, 0.043, 0.6), side * 0.21, 1.42, 0, RATIO.shirt, -side * sw * 0.9, -side * 0.05));
     // shoulder mass and hand
     shirt.push(part(new IcosahedronGeometry(0.075, 0), side * 0.19, 1.42, 0, RATIO.shirt));
-    skin.push(part(new IcosahedronGeometry(0.048, 0), side * 0.22 + (walking ? -side * sw * 0.2 : 0), 0.8, 0.02, 1));
+    // the hand hangs at the end of the swung arm: 0.6 m below the shoulder, so its z follows the swing
+    skin.push(part(new IcosahedronGeometry(0.048, 0), side * 0.22, 0.8, walking ? 0.6 * Math.sin(side * sw * 0.9) : 0.02, 1));
   }
   // pelvis, torso, hair cap
   trousers.push(part(new BoxGeometry(0.34, 0.16, 0.2), 0, 0.86, 0, RATIO.trousers));
@@ -163,10 +178,20 @@ export function buildPeople(mobile: boolean, footprints: Obstacle[], parked: { x
 
   // one set of three instanced meshes per pose
   const fig = [figure(false), figure(true)];
+  const R2 = rng(8844);   // build and tint; a separate stream so placement is untouched
   const shirtCol = new Color(), trouserCol = new Color(), skinCol = new Color(), m4 = new Matrix4(), q = new Matrix4();
   const geos: BufferGeometry[] = [];
   const mats: MeshStandardMaterial[] = [];
+  const blobMatList: MeshBasicMaterial[] = [];
+  const texs: CanvasTexture[] = [];
   const meshes: { mesh: InstancedMesh; full: number }[] = [];
+  // one contact-shadow blob per figure, all in one draw call; `slot` maps each blob to its pose and index
+  const blobTex = contactTexture();
+  const blobGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const blobMat = new MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, color: '#000000', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const blobs = new InstancedMesh(blobGeo, blobMat, placed.length);
+  const slot: { pose: number; j: number }[] = [];
+  const blobMats: Matrix4[] = [];
   const garmentMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   const skinMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, metalness: 0 });
   mats.push(garmentMat, skinMat);
@@ -179,9 +204,17 @@ export function buildPeople(mobile: boolean, footprints: Obstacle[], parked: { x
     const tm = new InstancedMesh(trousers, garmentMat, list.length);
     const km = new InstancedMesh(skin, skinMat, list.length);
     list.forEach((p, i) => {
+      // build: height and width vary a little per person, so one figure is not a copy of the next
+      const h = 0.93 + R2() * 0.14, w = 0.9 + R2() * 0.22;
       q.makeRotationY(p.ry);
-      m4.copy(q).setPosition(p.x, p.walking ? WALK_Y : (occAt(p.x, p.z) & OCC.WALK ? WALK_Y : GROUND_Y), p.z);
+      const y = p.walking ? WALK_Y : (occAt(p.x, p.z) & OCC.WALK ? WALK_Y : GROUND_Y);
+      m4.copy(q).scale(new Vector3(w, h, w)).setPosition(p.x, y, p.z);
       sm.setMatrixAt(i, m4); tm.setMatrixAt(i, m4); km.setMatrixAt(i, m4);
+      // the blob sits flat under the feet: 0.8 x 0.7 m standing, longer along the facing direction when walking
+      const bm = new Matrix4().makeScale(p.walking ? 0.65 * w : 0.8 * w, 1, p.walking ? 1.0 * w : 0.7 * w).premultiply(q).setPosition(p.x, y + 0.012, p.z);
+      slot.push({ pose, j: i });
+      blobMats.push(bm);
+      blobs.setMatrixAt(blobMats.length - 1, bm);
       shirtCol.set(SHIRTS[Math.floor(R() * SHIRTS.length)]).multiplyScalar(0.92 + R() * 0.16);
       trouserCol.set(TROUSERS[Math.floor(R() * TROUSERS.length)]);
       skinCol.set(SKINS[Math.floor(R() * SKINS.length)]);
@@ -196,6 +229,15 @@ export function buildPeople(mobile: boolean, footprints: Obstacle[], parked: { x
     }
   }
 
+  blobs.count = blobMats.length;
+  blobs.instanceMatrix.needsUpdate = true;
+  blobs.frustumCulled = false; blobs.castShadow = false; blobs.receiveShadow = false;
+  blobs.renderOrder = 3;   // after the near ground layer (renderOrder 2), like the tree contact discs
+  group.add(blobs);
+  geos.push(blobGeo); blobMatList.push(blobMat); texs.push(blobTex);
+
+  const poseCount = [0, 1].map((pose) => placed.filter((p) => p.walking === (pose === 1)).length);
+  const zeroM = new Matrix4().makeScale(0, 0, 0);
   const violations = placed.filter((p) => carriagewayClearance(p.x, p.z, 4) < 0 || inBuilding(p.x, p.z, 0)).length;
 
   return {
@@ -207,10 +249,18 @@ export function buildPeople(mobile: boolean, footprints: Obstacle[], parked: { x
     setNight(n: number) {
       const keep = 1 - 0.7 * Math.min(1, Math.max(0, n));
       for (const { mesh, full } of meshes) mesh.count = Math.round(full * keep);
+      // the blobs follow their figures: a figure culled above loses its shadow too (zero-scale matrix)
+      slot.forEach((s, k) => {
+        const on = s.j < Math.round(poseCount[s.pose] * keep);
+        blobs.setMatrixAt(k, on ? blobMats[k] : zeroM);
+      });
+      blobs.instanceMatrix.needsUpdate = true;
     },
     dispose() {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
+      blobMatList.forEach((m) => m.dispose());
+      texs.forEach((t) => t.dispose());
     },
   };
 }

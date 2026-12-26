@@ -1,7 +1,7 @@
 import {
   BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group,
   IcosahedronGeometry, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Object3D,
-  Material, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
+  Euler, Material, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './ground';
@@ -67,7 +67,13 @@ type Pal = { dark: Color; mid: Color; hi: Color };
  * override that ignores alphaTest: alpha-tested cards draw square dark AO halos on desktop.
  */
 const FX_TREES = fx('trees');
-const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/**
+ * `?fx=leafsss` (needs `trees`): leaf translucency when backlit by the sun, bark relief, a per-vertex
+ * exposure attribute (`aExp`: 0 on wood, 0.3-1 on leaves) that gates both, per-tree clump offsets,
+ * wider leaf hue, a slight lean, and alpha-to-coverage with a black-backed leaf mask on desktop.
+ */
+const FX_SSS = FX_TREES && fx('leafsss');
+const ss =(a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const GREEN: Pal = { dark: LEAF_DARK, mid: LEAF_MID, hi: LEAF_HI };
 
 /** One foliage cluster: a sphere pushed in and out by two octaves of noise. */
@@ -78,7 +84,8 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
   const nor = new Float32Array(p.count * 3);
   const c = new Color();
   // `?fx=trees`: the core sits inside its leaf cards, so it is smaller and darker
-  const core = FX_TREES ? 0.7 : 1;
+  const core = FX_SSS ? 0.5 : FX_TREES ? 0.7 : 1;
+  const expo = FX_SSS ? new Float32Array(p.count) : null;
   for (let i = 0; i < p.count; i++) {
     const x0 = p.getX(i), y0 = p.getY(i), z0 = p.getZ(i);
     const len = Math.hypot(x0, y0, z0) || 1;
@@ -100,9 +107,12 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
     // inner and lower canopy sit in shade under the outer leaves
     if (FX_TREES) c.multiplyScalar(0.7 + 0.3 * ss(-0.6, 0.6, ny));
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    // exposure: crown tops and outer masses catch the sun; the underside sits in shade
+    if (expo) expo[i] = 0.3 + 0.7 * ss(-0.5, 0.9, ny) * (0.75 + 0.25 * hi);
   }
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  if (expo) g.setAttribute('aExp', new Float32BufferAttribute(expo, 1));
   g.deleteAttribute('uv');
   return g.index ? g.toNonIndexed() : g;
 }
@@ -124,6 +134,7 @@ function woodGeo(from: Vector3, to: Vector3, r0: number, r1: number, sides: numb
     col[i * 3] = c.r * f; col[i * 3 + 1] = c.g * f; col[i * 3 + 2] = c.b * f;
   }
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  if (FX_SSS) g.setAttribute('aExp', new Float32BufferAttribute(new Float32Array(n), 1));
   g.deleteAttribute('uv');
   return g;
 }
@@ -131,7 +142,7 @@ function woodGeo(from: Vector3, to: Vector3, r0: number, r1: number, sides: numb
 /** A drooping palm frond: tapered strip bent over a parabola, double-sided in the material. */
 function frondGeo(base: Vector3, az: number, len: number, droop: number, width: number, seed: number) {
   const segs = 6;
-  const pos: number[] = [], col: number[] = [], nor: number[] = [];
+  const pos: number[] = [], col: number[] = [], nor: number[] = [], expo: number[] = [];
   const dx = Math.cos(az), dz = Math.sin(az);
   const side = new Vector3(-dz, 0, dx);
   const c = new Color();
@@ -146,12 +157,14 @@ function frondGeo(base: Vector3, az: number, len: number, droop: number, width: 
       pos.push(q[i].x, q[i].y, q[i].z); nor.push(0, 1, 0);
       c.copy(LEAF_MID).lerp(LEAF_HI, 0.25 + 0.6 * t0).multiplyScalar(0.85 + 0.3 * h31(seed, s, 3));
       col.push(c.r, c.g, c.b);
+      expo.push(0.7 + 0.3 * t0);
     }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  if (FX_SSS) g.setAttribute('aExp', new Float32BufferAttribute(expo, 1));
   return g;
 }
 
@@ -169,6 +182,17 @@ const KINDS: Record<Kind, KindCfg> = {
   column: { trunkH: 1.6, trunkR: 0.24, limbs: 5, elev: 1.38, len: 3.2, clusterR: 1.25, flat: 1.45, pal: () => GREEN },
   palm:   { trunkH: 9.5, trunkR: 0.26, limbs: 0, elev: 0, len: 0, clusterR: 0, flat: 1, pal: () => GREEN },
 };
+
+/** Canopy exposure from height and radius within the crown (leaves only; wood keeps 0). */
+function crownExposure(g: BufferGeometry, top: number, rad: number) {
+  const a = g.getAttribute('aExp'), p = g.getAttribute('position');
+  for (let i = 0; i < a.count; i++) {
+    if (a.getX(i) <= 0) continue;
+    const r = Math.hypot(p.getX(i), p.getZ(i));
+    a.setX(i, 0.28 + 0.72 * ss(0.35, 1.0, p.getY(i) / top) * (0.55 + 0.45 * ss(0.2, 1.0, r / rad)));
+  }
+  a.needsUpdate = true;
+}
 
 /**
  * Procedural branching tree. Trunk, then limbs splayed from the crown, a sub-branch
@@ -245,8 +269,11 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
   parts.forEach((p) => p.dispose());
   geo.computeBoundingSphere();
   // `?fx=trees`: 8 cards per lobe at LOD0 and 4 at LOD1 (half on mobile); V5 used 2 and 1
-  const per = FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
-  return { geo, fringe: lod === 2 ? null : fringeGeo(cards, per, seed, pal) };
+  const per = FX_SSS ? (lod === 0 ? (mobile ? 8 : 14) : (mobile ? 4 : 7)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
+  const fringe = lod === 2 ? null : fringeGeo(cards, per, seed, pal);
+  // `?fx=leafsss`: exposure is set per crown (height and radius), so it reads as a canopy gradient, not per ball
+  if (FX_SSS) { const rad = cfg.len * 1.1 + cfg.clusterR; crownExposure(geo, th, rad); if (fringe) crownExposure(fringe, th, rad); }
+  return { geo, fringe };
 }
 
 /**
@@ -254,11 +281,11 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
  * clusters give a canopy its mass, but its outline is what the eye reads; these
  * cards sit on the outside of each cluster and break the outline into leaf shapes.
  */
-function leafMask(size = 256) {
+function leafMask(size = 256, sss = false) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const c = cv.getContext('2d')!;
-  c.clearRect(0, 0, size, size);
+  if (sss) { c.fillStyle = '#000'; c.fillRect(0, 0, size, size); } else c.clearRect(0, 0, size, size);
   const R = rng(9182);
   const cx = size / 2, cy = size / 2;
   for (let i = 0; i < 320; i++) {
@@ -272,7 +299,9 @@ function leafMask(size = 256) {
     c.restore();
   }
   const t = new CanvasTexture(cv);
-  t.colorSpace = SRGBColorSpace;
+  // `sss`: the mask is data, not colour, so it is read linearly; the black backing keeps antialiased edges
+  // as partial coverage instead of white-with-alpha, which the green channel would read as solid
+  if (!sss) t.colorSpace = SRGBColorSpace;
   t.minFilter = LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   return t;
@@ -292,9 +321,16 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
       g.rotateZ((R() - 0.5) * 1.6);
       g.rotateY(a + Math.PI / 2);
       g.rotateX((R() - 0.5) * 0.8);
-      g.translate(l.x + nx * l.r * 0.72, l.y + ny * l.r * l.flat * 0.72, l.z + nz * l.r * 0.72);
+      if (FX_SSS && R() < 0.33) g.rotateX(Math.PI * (0.3 + 0.2 * R()));
+      const out = FX_SSS ? 0.88 : 0.72;
+      g.translate(l.x + nx * l.r * out, l.y + ny * l.r * l.flat * out, l.z + nz * l.r * out);
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
+      if (FX_SSS) {
+        const ex = new Float32Array(n);
+        for (let q = 0; q < n; q++) ex[q] = 0.45 + 0.55 * ss(-0.4, 0.9, ny);
+        g.setAttribute('aExp', new Float32BufferAttribute(ex, 1));
+      }
       if (FX_TREES) {
         // bent normal: the lobe's outward direction, biased up (cards are lit like the canopy)
         const bn = new Float32Array(n * 3);
@@ -494,6 +530,7 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
   const up = new Vector3(0, 1, 0);
   const m4 = new Matrix4();
   const col = new Color();
+  const tilt = new Quaternion(), euler = new Euler();
 
   /**
    * H6: Tree wind with position-based phase and height-squared amplitude.
@@ -516,6 +553,7 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
 varying vec3 vOP; uniform float uNight;
+${FX_SSS ? 'varying float vExp;' : ''}
 float lh(vec3 p){ p = fract(p*vec3(443.9,441.4,437.2)); p += dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }
 float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x), mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x), f.y),
@@ -524,14 +562,41 @@ float ln(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
 // Clump shading: a mid-grey-centred modulation, so the mean brightness of the
 // canopy is unchanged and only its internal contrast rises.
 float cl = ln(vOP * 1.55) * 0.65 + ln(vOP * 4.8) * 0.35;
-diffuseColor.rgb *= 0.50 + 0.50 * cl;
+${FX_SSS ? `float wood = 1.0 - step(0.01, vExp);
+// bark: vertical fissures and a finer grain on wood; leaves keep the clump pattern
+float bk = ln(vec3(vOP.x * 7.0, vOP.y * 1.1, vOP.z * 7.0)) * 0.6 + ln(vec3(vOP.x * 26.0, vOP.y * 2.6, vOP.z * 26.0)) * 0.4;
+diffuseColor.rgb *= mix(0.50 + 0.50 * cl, 0.7 + 0.6 * bk, wood);
+diffuseColor.rgb *= mix(1.0, mix(0.55, 1.15, vExp), 1.0 - wood);` : 'diffuseColor.rgb *= 0.50 + 0.50 * cl;'}
 // Foliage at night is nearly monochrome; keeping it green is a classic tell.
 float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.82, 0.90, 1.08), uNight * 0.72);`);
+
+      if (FX_SSS) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `// Translucency: a leaf backlit by the sun glows yellow-green. The sun's view-space direction and colour
+// come from the lit scene itself, so the glow follows time of day with no extra uniform. Shadowed
+// canopy keeps a small floor so a tree inside the tower's shadow does not light up.
+#if NUM_DIR_LIGHTS > 0
+{
+  float tsh = 1.0;
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  tsh = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+  #endif
+  vec3 Ls = directionalLights[ 0 ].direction;
+  vec3 sunC = directionalLights[ 0 ].color;
+  float k = step( 0.01, vExp ) * vExp;
+  float nl = dot( normal, Ls );
+  float wrapD = saturate( ( nl + 0.5 ) / 1.5 ) - saturate( nl );
+  float back = pow( saturate( dot( -geometryViewDir, Ls ) ), 5.0 );
+  vec3 tint = diffuseColor.rgb * vec3( 1.6, 1.7, 0.6 );
+  float sh = mix( 0.3, 1.0, tsh ) * ( 1.0 - uNight ) * mix( 0.45, 1.0, vExp );
+  outgoingLight += k * sunC * RECIPROCAL_PI * ( diffuseColor.rgb * wrapD * 0.35 * sh + tint * back * 0.5 * sh );
+}
+#endif
+#include <opaque_fragment>`);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform float uTime;
 varying vec3 vOP;
+${FX_SSS ? 'attribute float aExp; varying float vExp;' : ''}
 
 // H6: Hash function for per-tree frequency variation
 float treeHash(vec2 p) {
@@ -545,7 +610,9 @@ float treeHash(vec2 p) {
   #else
     vec3 ip = vec3(0.0);
   #endif
-  vOP = position;
+  ${FX_SSS ? `// per-tree clump offset: trees of one species no longer share the same clump pattern
+  vOP = position + vec3(fract(ip.x * 0.0137 + ip.z * 0.0071) * 7.0, 0.0, fract(ip.z * 0.0113 + 0.31) * 7.0);
+  vExp = aExp;` : 'vOP = position;'}
 
   // Per-tree frequency variation: 0.3-0.8 Hz (1.88-5.03 rad/s)
   float freqHash = treeHash(ip.xz * 0.1);
@@ -575,6 +642,8 @@ float treeHash(vec2 p) {
 
   // One shared alpha mask for every fringe card.
   const leafTex = leafMask(256);
+  // `?fx=leafsss`: a second mask for the cards (see leafMask); desktop also resolves cards with alpha-to-coverage
+  const leafTexSSS = FX_SSS ? leafMask(256, true) : null;
   const fringeMat = () => {
     const m = swayMat();
     if (FX_TREES) {
@@ -585,8 +654,9 @@ float treeHash(vec2 p) {
       };
       m.customProgramCacheKey = () => 'curv-trees-fringe-bent';
     }
-    m.alphaMap = leafTex;
-    m.alphaTest = 0.4;
+    m.alphaMap = leafTexSSS ?? leafTex;
+    m.alphaTest = leafTexSSS ? 0.3 : 0.4;
+    if (leafTexSSS && !mobile) m.alphaToCoverage = true;
     m.side = DoubleSide;
     m.shadowSide = DoubleSide;
     return m;
@@ -608,14 +678,19 @@ float treeHash(vec2 p) {
         q.setFromAxisAngle(up, t.r);
         dummy.position.set(t.x, 0, t.z);
         dummy.quaternion.copy(q);
+        if (FX_SSS) {
+          // a 1-3 degree lean, a different one per tree
+          tilt.setFromEuler(euler.set(((t.tint * 13.37) % 1 - 0.5) * 0.05, 0, ((t.tint * 17.9) % 1 - 0.5) * 0.05));
+          dummy.quaternion.multiply(tilt);
+        }
         dummy.scale.set(t.s * (0.9 + ((t.tint * 5.17) % 1) * 0.25), t.s * (0.92 + ((t.tint * 2.3) % 1) * 0.2), t.s * (0.9 + ((t.tint * 3.11) % 1) * 0.25));
         dummy.updateMatrix();
         m4.copy(dummy.matrix);
         mesh.setMatrixAt(i, m4);
         fmesh?.setMatrixAt(i, m4);
         // Near-white multiplicative tint: value varies far more than hue between neighbours.
-        const v = 0.78 + ((t.tint * 7.31) % 1) * 0.42, hs = (((t.tint * 9.7) % 1) - 0.5) * 0.16;
-        col.setRGB(v * (1 + hs), v, v * (1 - hs * 1.4));
+        const v = 0.78 + ((t.tint * 7.31) % 1) * 0.42, hs = (((t.tint * 9.7) % 1) - 0.5) * (FX_SSS ? 0.34 : 0.16);
+        col.setRGB(v * (1 + hs), v * (1 + (FX_SSS ? hs * 0.5 : 0)), v * (1 - hs * 1.4));
         mesh.setColorAt(i, col);
         fmesh?.setColorAt(i, col);
       });
@@ -766,6 +841,6 @@ float treeHash(vec2 p) {
     positions: insts.map((t) => ({ x: t.x, z: t.z, s: t.s })),
     tick(t) { uTime.value = t; },
     setNight(n) { uNight.value = n; },
-    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); leafTex.dispose(); discTex?.dispose(); },
+    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); leafTex.dispose(); leafTexSSS?.dispose(); discTex?.dispose(); },
   };
 }
