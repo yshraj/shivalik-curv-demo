@@ -1,0 +1,444 @@
+/**
+ * The walkthrough itself. This module is the lazy chunk: it is imported on the first Enter, never before.
+ * It owns a separate scene and camera while the visitor is on a floor. The composer's render pass and the
+ * GTAO pass are pointed at it, and pointed back on exit. Exit leaves the rig untouched, so the tower view
+ * comes back exactly as it was.
+ */
+import {
+  Camera, Color, CubeCamera, DirectionalLight, Group, HalfFloatType, HemisphereLight, LinearFilter, Matrix4, PerspectiveCamera,
+  Quaternion, Scene, Vector3, WebGLCubeRenderTarget,
+} from 'three';
+import type { InteriorDeps } from './index';
+import type { InteriorUi } from '../floorPanel';
+import type { TodState } from '../tod';
+import { buildLayout } from './layout';
+import type { InteriorLib } from './lib';
+import { buildRoom, type RoomBuild } from './build';
+import type { Collider, Seg } from './walk';
+import type { Layout } from './layout';
+
+const FLY_S = 1.1;     // camera ease from the tower view to the floor
+const FADE_S = 0.35;   // fade to and from black
+const WALK = 1.6, RUN = 2.8; // m/s (WALK is an estimate of a relaxed pace)
+const BODY_R = 0.3;    // collision radius of the visitor (ESTIMATED)
+const LOOK_K = 0.0022; // rad per pixel of mouse movement
+const DOOR_W = 0.9;
+const DOOR_RATE = 3.5; // 1/s, exponential ease of the door
+const KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift']);
+/** Keys that main.ts would otherwise turn into rig changes (orbit, zoom, reset) while the walkthrough is on. */
+const BLOCKED = new Set(['0', '+', '=', '-', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+const HINT = 'WASD walk · Mouse look · Shift run · E door · Esc frees the mouse, Esc again leaves';
+const smooth = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
+
+export class Room {
+  state: 'idle' | 'flying' | 'inside' | 'leaving' = 'idle';
+  level = 0;
+  private readonly deps: InteriorDeps;
+  private readonly lib: InteriorLib;
+  private readonly ui: InteriorUi;
+  private B: RoomBuild | null = null;
+  private col: Collider | null = null;
+  private plan: Layout | null = null;
+  private readonly iScene = new Scene();
+  private readonly iCam = new PerspectiveCamera(62, 1, 0.05, 600);
+  private readonly hemi = new HemisphereLight('#ffffff', '#777777', 1);
+  private readonly sun = new DirectionalLight('#ffffff', 1);
+  private cubeRT: WebGLCubeRenderTarget | null = null;
+  private cube: CubeCamera | null = null;
+  private centre = new Vector3();
+  private capKey = NaN; private lastKey = NaN; private keyChangedAt = 0;
+  private yaw = 0; private pitch = 0; private x = 0; private z = 0; private eyeY = 0;
+  private keys = new Set<string>();
+  private locked = false; private armed = false; private dragging = false;
+  private door: { hingeX: number; hingeZ: number; seg: Seg; pivot: Group; a: number; target: number; mid: { x: number; z: number } }[] = [];
+  private flyT = 0;
+  private fade = 0; private fadeTarget = 0;
+  private from = new Vector3(); private fromQ = new Quaternion(); private to = new Vector3(); private toQ = new Quaternion();
+  /** The tower view as it was when the visitor left it. Restored exactly on exit, so picking works in the same frame. */
+  private tower = { p: new Vector3(), q: new Quaternion(), fov: 32 };
+  private savedScroll = 0;
+  private saved: { scene: Scene; camera: Camera; gScene: Scene | null; gCam: Camera | null } | null = null;
+  private readonly reduce: boolean;
+  private readonly lowQ: boolean;
+  private readonly onKeyDown = (e: KeyboardEvent) => this.keyDown(e);
+  private readonly onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };
+  private readonly onBlur = () => { this.keys.clear(); this.dragging = false; };
+  // From the first frame of the fly-in until the fade-out ends, the canvas gets no input from the tower view.
+  private readonly onPointerDown = (e: PointerEvent) => {
+    e.stopImmediatePropagation();
+    if (this.state !== 'inside' || e.button !== 0) return;
+    this.dragging = true;
+    if (!this.locked) void this.requestLock();
+    this.armed = false;
+  };
+  private readonly onPointerUp = (e: PointerEvent) => { e.stopImmediatePropagation(); this.dragging = false; };
+  private readonly onPointerMove = (e: PointerEvent) => {
+    e.stopImmediatePropagation();
+    if (this.state !== 'inside') return;
+    if (this.locked || this.dragging) this.look(e.movementX, e.movementY);
+  };
+  private readonly onCanvasBlock = (e: Event) => { e.stopImmediatePropagation(); };
+  private readonly onWheel = (e: WheelEvent) => { e.preventDefault(); };
+  private readonly onLockChange = () => {
+    this.locked = document.pointerLockElement === this.deps.canvas;
+    if (this.locked) this.armed = false;
+    else if (this.state === 'inside') this.armed = true; // the browser spent the first Esc on releasing the mouse
+  };
+  private restoreOverflow: (() => void) | null = null;
+
+  constructor(deps: InteriorDeps, ui: InteriorUi, lib: InteriorLib) {
+    this.deps = deps;
+    this.lib = lib;
+    this.ui = ui;
+    this.reduce = deps.reduce;
+    this.lowQ = deps.lowQuality;
+    this.iScene.add(this.hemi, this.sun, this.sun.target);
+    this.ui.back.addEventListener('click', this.onBack);
+  }
+
+  private readonly onBack = () => this.exit();
+
+  /** Start the walk from the tower view to a floor. Callers check `enterable` first; this checks again. */
+  enter(level: number): void {
+    if (this.state !== 'idle' || !this.lib.enterable(level)) return;
+    this.level = level;
+    const L = buildLayout(level, this.lib);
+    this.col = L.col;
+    this.plan = L;
+    this.x = L.spawn.x; this.z = L.spawn.z;
+    this.eyeY = this.lib.floorY(level) + this.lib.EYE_HEIGHT;
+    this.centre.set(L.spawn.x, this.eyeY, L.spawn.z);
+    this.ensureCube();
+    this.capture();
+    this.B = buildRoom(L, this.cubeRT!.texture, this.centre, this.lowQ, this.lib);
+    this.iScene.add(this.B.group);
+    this.door = this.B.doorPivots.map((pivot, i) => {
+      const r = L.rooms[i];
+      const mid = { x: r.door.hingeX + DOOR_W / 2, z: r.door.hingeZ };
+      return { hingeX: r.door.hingeX, hingeZ: r.door.hingeZ, seg: r.door.leaf, pivot, a: 0, target: 0, mid };
+    });
+    this.yaw = Math.atan2(-(L.lookAt.x - this.x), -(L.lookAt.z - this.z));
+    this.pitch = 0;
+    this.from.copy(this.deps.camera.position);
+    this.fromQ.copy(this.deps.camera.quaternion);
+    this.tower.p.copy(this.deps.camera.position);
+    this.tower.q.copy(this.deps.camera.quaternion);
+    this.tower.fov = this.deps.camera.fov;
+    this.to.set(this.x, this.eyeY, this.z);
+    this.toQ.setFromRotationMatrix(new Matrix4().lookAt(this.to, new Vector3(L.lookAt.x, this.eyeY, L.lookAt.z), new Vector3(0, 1, 0)));
+    this.state = 'flying';
+    this.addInputListeners();
+    this.flyT = 0;
+    this.ui.levelLabel.textContent = `Level ${level} · Illustrative fit-out`;
+  }
+
+  /** Begin the fade back to the tower. The tower view is restored by the rig on the next frame after it ends. */
+  exit(): void {
+    if (this.state !== 'inside') return;
+    this.state = 'leaving';
+    this.keys.clear();
+    this.dragging = false;
+    this.releaseLock();
+    this.fadeTarget = 1;
+    this.ui.hint.hidden = true;
+  }
+
+  /** Per frame. Returns true while the walkthrough owns the camera (flying, inside, leaving). */
+  update(dt: number): boolean {
+    const d = Math.min(0.05, Math.max(0, dt));
+    this.stepFade(d);
+    if (this.state === 'idle') return false;
+    if (this.state === 'flying') {
+      this.flyT += d;
+      const k = this.reduce ? 1 : Math.min(1, this.flyT / FLY_S);
+      const e = smooth(k);
+      this.deps.camera.position.lerpVectors(this.from, this.to, e);
+      this.deps.camera.quaternion.slerpQuaternions(this.fromQ, this.toQ, e);
+      if (k >= 1 && this.fadeTarget === 0) this.fadeTarget = 1;
+      if (this.fadeTarget === 1 && this.fade >= 1) this.activate();
+      this.lighting();
+      return true;
+    }
+    if (this.state === 'leaving') {
+      if (this.fade >= 1) this.deactivate();
+      return true;
+    }
+    this.step(d);
+    return true;
+  }
+
+  /** Called when the daylight state changes. The window view is re-captured after the change settles. */
+  setTod(s: TodState): void { void s; }
+
+  private stepFade(d: number) {
+    const rate = this.reduce ? Infinity : 1 / FADE_S;
+    if (this.fade < this.fadeTarget) this.fade = Math.min(this.fadeTarget, this.fade + d * rate);
+    else if (this.fade > this.fadeTarget) this.fade = Math.max(this.fadeTarget, this.fade - d * rate);
+    if (!Number.isFinite(this.fade)) this.fade = this.fadeTarget;
+    this.ui.fade.hidden = this.fade <= 0.001;
+    this.ui.fade.style.opacity = String(this.fade);
+  }
+
+  private activate() {
+    this.state = 'inside';
+    this.fadeTarget = 0;
+    this.keys.clear();
+    this.swapPasses(true);
+    this.lockScroll();
+    this.ui.bar.hidden = false;
+    this.ui.hint.textContent = HINT;
+    this.ui.hint.hidden = false;
+    this.deps.canvas.focus({ preventScroll: true }); // not the Back button: Space there would click it
+    this.armed = false;
+    this.pose();
+  }
+
+  private deactivate() {
+    this.swapPasses(false);
+    this.removeInputListeners();
+    this.unlockScroll();
+    const cam = this.deps.camera;
+    cam.position.copy(this.tower.p);
+    cam.quaternion.copy(this.tower.q);
+    cam.fov = this.tower.fov;
+    cam.updateProjectionMatrix();
+    this.armed = false;
+    this.ui.bar.hidden = true;
+    this.ui.hint.hidden = true;
+    this.state = 'idle';
+    this.fadeTarget = 0;
+    this.deps.renderer.shadowMap.needsUpdate = true; // the tower's shadow map is redrawn with the tower visible
+    this.dispose();
+    this.deps.canvas.focus({ preventScroll: true });
+  }
+
+  private swapPasses(on: boolean) {
+    const rp = this.deps.renderPass;
+    const g = this.deps.gtao;
+    if (on) {
+      this.saved = { scene: rp.scene, camera: rp.camera, gScene: g?.scene ?? null, gCam: g?.camera ?? null };
+      rp.scene = this.iScene; rp.camera = this.iCam;
+      if (g) { g.scene = this.iScene; g.camera = this.iCam; }
+    } else if (this.saved) {
+      rp.scene = this.saved.scene; rp.camera = this.saved.camera;
+      if (g) { g.scene = this.saved.gScene ?? this.deps.scene; g.camera = this.saved.gCam ?? this.deps.camera; }
+      this.saved = null;
+    }
+  }
+
+  private ensureCube() {
+    if (this.cubeRT) return;
+    const size = this.lowQ ? 256 : 512;
+    this.cubeRT = new WebGLCubeRenderTarget(size, { type: HalfFloatType, minFilter: LinearFilter, generateMipmaps: false });
+    this.cube = new CubeCamera(0.5, 7000, this.cubeRT);
+  }
+
+  /**
+   * The window view: a cube render of the live city from the room's centre, with the tower hidden.
+   * The shadow map is flagged for a redraw afterwards, so the next exterior frame has the tower's shadow.
+   */
+  private capture() {
+    if (!this.cube) return;
+    const tower = this.deps.getTower();
+    const was = tower ? tower.visible : false;
+    if (tower) tower.visible = false;
+    this.cube.position.copy(this.centre);
+    this.cube.update(this.deps.renderer, this.deps.scene);
+    if (tower) tower.visible = was;
+    this.deps.renderer.shadowMap.needsUpdate = true;
+    this.capKey = this.todKey();
+  }
+
+  private todKey() { const s = this.deps.tod; return s.night + s.sunEl / 100; }
+
+  private lighting() {
+    const s = this.deps.tod;
+    const az = (s.sunAz * Math.PI) / 180, el = (s.sunEl * Math.PI) / 180;
+    this.sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(60).add(this.centre);
+    this.sun.target.position.copy(this.centre);
+    this.sun.color.copy(s.sunColor);
+    this.sun.intensity = s.sunInt * 0.3 * (1 - s.night);
+    this.hemi.color.set('#fff4e4'); this.hemi.groundColor.set('#8c8373'); this.hemi.intensity = s.hemiInt * 0.9;
+    this.iScene.environment = this.deps.scene.environment;
+    this.iScene.environmentIntensity = s.envInt * 0.45;
+    this.iScene.background = (this.iScene.background instanceof Color ? this.iScene.background : new Color()).copy(s.horizon);
+    if (this.B) {
+      const k = 0.45 + 0.55 * s.night;
+      this.B.ceilingMat.color.set('#fff1d6').multiplyScalar(k);
+      for (const l of this.B.lights) l.intensity = 5 + 12 * s.night;
+    }
+  }
+
+  private step(d: number) {
+    // daylight follows the time of day; re-capture the window view once the change has settled
+    const key = this.todKey();
+    const now = performance.now();
+    if (key !== this.lastKey) { this.lastKey = key; this.keyChangedAt = now; }
+    if (Math.abs(key - this.capKey) > 0.03 && now - this.keyChangedAt > 600) this.capture();
+    this.lighting();
+
+    // door: ease toward its target, then move its collider with it
+    for (const dr of this.door) {
+      const want = dr.target;
+      dr.a = this.reduce ? want : dr.a + (want - dr.a) * Math.min(1, d * DOOR_RATE);
+      if (Math.abs(want - dr.a) < 1e-3) dr.a = want;
+      dr.pivot.rotation.y = dr.a;
+      dr.seg.bx = dr.hingeX + DOOR_W * Math.cos(dr.a);
+      dr.seg.bz = dr.hingeZ - DOOR_W * Math.sin(dr.a);
+    }
+
+    // walk: W/S forward and back, A/D strafe; Shift runs. Movement is in the plane the camera faces.
+    const fwd = (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0) - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0);
+    const side = (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0) - (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0);
+    if ((fwd || side) && this.col) {
+      const sp = (this.keys.has('shift') ? RUN : WALK) * d;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      let dx = fx * fwd + rx * side, dz = fz * fwd + rz * side;
+      const len = Math.hypot(dx, dz) || 1;
+      dx = (dx / len) * sp; dz = (dz / len) * sp;
+      const p = this.col.move(this.x, this.z, dx, dz, BODY_R);
+      this.x = p.x; this.z = p.z;
+    }
+    this.pose();
+  }
+
+  private pose() {
+    this.iCam.position.set(this.x, this.eyeY, this.z);
+    this.iCam.rotation.order = 'YXZ';
+    this.iCam.rotation.set(this.pitch, this.yaw, 0);
+    const a = this.deps.camera.aspect;
+    if (this.iCam.aspect !== a) { this.iCam.aspect = a; this.iCam.updateProjectionMatrix(); }
+  }
+
+  private look(dx: number, dy: number) {
+    this.yaw -= dx * LOOK_K;
+    this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - dy * LOOK_K));
+  }
+
+  private keyDown(e: KeyboardEvent) {
+    if (this.state === 'idle') return;
+    const k = e.key.toLowerCase();
+    // orbit, zoom and reset keys belong to the tower view: they never reach main.ts while the walkthrough is on
+    if (BLOCKED.has(k)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (this.state !== 'inside') { if (e.code === 'Space') e.stopImmediatePropagation(); return; }
+    if (KEYS.has(k) || e.code === 'Space') {
+      this.keys.add(k);
+      e.preventDefault(); e.stopImmediatePropagation();
+      return;
+    }
+    if (k === 'e') {
+      if (!e.repeat) this.toggleNearestDoor();
+      e.preventDefault(); e.stopImmediatePropagation();
+      return;
+    }
+    if (k === 'escape') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!this.armed) { this.armed = true; this.ui.hint.textContent = 'Press Esc again or Back to tower to leave'; this.ui.hint.hidden = false; }
+      else this.exit();
+    }
+  }
+
+  private toggleNearestDoor() {
+    let best: (typeof this.door)[number] | null = null, bd = 2.2;
+    for (const dr of this.door) {
+      const d = Math.hypot(dr.mid.x - this.x, dr.mid.z - this.z);
+      if (d < bd) { bd = d; best = dr; }
+    }
+    if (best) best.target = best.target === 0 ? Math.PI / 2 : 0;
+  }
+
+  private async requestLock() {
+    try { await this.deps.canvas.requestPointerLock(); } catch { /* refused: drag-to-look still works */ }
+  }
+  private releaseLock() { if (document.pointerLockElement === this.deps.canvas) document.exitPointerLock(); }
+
+  private addInputListeners() {
+    const c = this.deps.canvas;
+    document.body.dataset.interior = '1'; // CSS hides the reset button while the walkthrough owns the view
+    window.addEventListener('keydown', this.onKeyDown, { capture: true });
+    window.addEventListener('keyup', this.onKeyUp, { capture: true });
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('wheel', this.onWheel, { passive: false, capture: true });
+    c.addEventListener('pointerdown', this.onPointerDown, { capture: true });
+    c.addEventListener('pointerup', this.onPointerUp, { capture: true });
+    c.addEventListener('pointercancel', this.onPointerUp, { capture: true });
+    c.addEventListener('pointermove', this.onPointerMove, { capture: true });
+    c.addEventListener('dblclick', this.onCanvasBlock, { capture: true });
+    c.addEventListener('wheel', this.onCanvasBlock, { capture: true, passive: false });
+    document.addEventListener('pointerlockchange', this.onLockChange);
+  }
+  private removeInputListeners() {
+    const c = this.deps.canvas;
+    delete document.body.dataset.interior;
+    window.removeEventListener('keydown', this.onKeyDown, { capture: true });
+    window.removeEventListener('keyup', this.onKeyUp, { capture: true });
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('wheel', this.onWheel, { capture: true });
+    c.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
+    c.removeEventListener('pointerup', this.onPointerUp, { capture: true });
+    c.removeEventListener('pointercancel', this.onPointerUp, { capture: true });
+    c.removeEventListener('pointermove', this.onPointerMove, { capture: true });
+    c.removeEventListener('dblclick', this.onCanvasBlock, { capture: true });
+    c.removeEventListener('wheel', this.onCanvasBlock, { capture: true });
+    document.removeEventListener('pointerlockchange', this.onLockChange);
+    this.locked = false;
+  }
+  private lockScroll() {
+    const prev = document.documentElement.style.overflow, prevB = document.body.style.overflow;
+    this.savedScroll = scrollY;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    this.restoreOverflow = () => { document.documentElement.style.overflow = prev; document.body.style.overflow = prevB; };
+  }
+  /** Some browsers move the scroll position when overflow is hidden; the rig reads it, so put it back. */
+  private unlockScroll() {
+    this.restoreOverflow?.(); this.restoreOverflow = null;
+    if (Math.abs(scrollY - this.savedScroll) > 0.5) scrollTo({ top: this.savedScroll, behavior: 'instant' as ScrollBehavior });
+  }
+
+  /** Test hooks: a read-only snapshot, and a teleport that refuses blocked positions. */
+  debug() {
+    return {
+      state: this.state, level: this.level, x: this.x, z: this.z, eyeY: this.eyeY, yaw: this.yaw, pitch: this.pitch,
+      armed: this.armed, locked: this.locked, fade: this.fade,
+      doors: this.door.map((d) => ({ a: d.a, target: d.target, mid: d.mid })),
+      objects: this.B ? this.B.group.children.length : 0,
+      desks: this.plan ? this.plan.deskClusters.map((b) => [+b.cx.toFixed(1), +b.cz.toFixed(1), b.yaw]) : [],
+      plan: this.plan ? { desks: this.plan.deskClusters.length, sofas: this.plan.sofas.length, planters: this.plan.planters.length, rooms: this.plan.rooms.length, counter: !!this.plan.counter, lights: this.plan.lights.length, walls: this.plan.col.segs.length } : null,
+    };
+  }
+  teleport(x: number, z: number): boolean {
+    // refuses positions that a wall, a closed door or the plate edge would block
+    if (this.state !== 'inside' || !this.col || !this.col.free(x, z, BODY_R)) return false;
+    this.x = x; this.z = z; this.pose();
+    return true;
+  }
+  /** Returns the GPU object counts for the leak test. */
+  gpu(): { geos: number; mats: number; texs: number } {
+    return this.B ? { geos: this.B.owned.geos.length, mats: this.B.owned.mats.length, texs: this.B.owned.texs.length } : { geos: 0, mats: 0, texs: 0 };
+  }
+
+  /** Frees everything the walkthrough created. Safe to call more than once. */
+  dispose() {
+    if (this.B) {
+      this.iScene.remove(this.B.group);
+      for (const g of this.B.owned.geos) g.dispose();
+      for (const m of this.B.owned.mats) m.dispose();
+      for (const t of this.B.owned.texs) t.dispose();
+      this.B = null;
+    }
+    this.cubeRT?.dispose(); this.cubeRT = null; this.cube = null;
+    this.door = [];
+    this.col = null;
+    this.plan = null;
+  }
+
+  /** Full teardown: called by the controller's dispose. */
+  destroy() {
+    if (this.state === 'inside' || this.state === 'leaving' || this.state === 'flying') { this.releaseLock(); this.removeInputListeners(); this.unlockScroll(); this.swapPasses(false); }
+    this.ui.back.removeEventListener('click', this.onBack);
+    this.dispose();
+    this.state = 'idle';
+  }
+}

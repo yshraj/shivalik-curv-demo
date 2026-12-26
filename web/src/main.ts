@@ -19,6 +19,7 @@ import { Loader, type Track } from './loader';
 import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
 import { installStory } from './story';
+import { installInterior } from './interior';
 import { buildSkyline, type Skyline } from './skyline';
 import type { Context } from './context';
 import { fx } from './fx';
@@ -175,7 +176,8 @@ function updateReflection(dt: number) {
 // and tone mapping happens once, at the end, on linear values (OutputPass).
 const rt = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: q.msaa });
 const composer = new EffectComposer(renderer, rt);
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
 /**
  * Ground-truth ambient occlusion. Without it every object sits on the ground with
  * no contact at all, which is the difference between a render and a model - the
@@ -206,6 +208,13 @@ const st = makeState();
 const sunDir = new Vector3();
 const themeNight = () => document.documentElement.dataset.theme === 'night';
 let envDirty = true, lastEnv = 0;
+// Floor walkthrough: pick a floor, walk an office. Its chunk is requested on the first Enter only.
+const interior = installInterior({
+  renderer, scene, camera, composer, renderPass, gtao, canvas,
+  getTower: () => tower?.group ?? null,
+  tod: st, lowQuality: q.mobile, reduce,
+});
+let storyHidden = false;
 // Story scrubber: a continuous time-of-day drag. applyTod (shadow map and env invalidation) is throttled to 10 Hz.
 let scrubbing = false, scrubPending = -1, lastScrubApply = 0;
 function setTodScalar(t: number, final: boolean) {
@@ -508,7 +517,7 @@ async function run() {
     if (bootProgress === P) bootProgress = null;
   }
 }
-addEventListener('pagehide', () => { towerCtl.abort(); loader.cancel(); });
+addEventListener('pagehide', () => { interior.dispose(); towerCtl.abort(); loader.cancel(); });
 // ---------- loop ----------
 /**
  * M3: Quality Controller (Iteration 6)
@@ -555,7 +564,9 @@ function tick(now: number) {
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   const sp = Math.min(1, Math.max(0, scrollY / maxScroll));
-  if (freeCam) {
+  const owned = interior.update(dt); // true while the walkthrough is flying, inside, or leaving
+  if (owned !== storyHidden) { storyHidden = owned; story?.setHidden(owned); }
+  if (owned) { /* the walkthrough owns the camera */ } else if (freeCam) {
     camera.position.set(...freeCam.p);
     camera.fov = freeCam.fov;
     camera.lookAt(...freeCam.t);
