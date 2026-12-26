@@ -5,7 +5,7 @@
  */
 const DEFAULT_ON = [
   'sun', 'halo', 'frame', 'panes', 'probe', 'blinds', 'band', 'lobby', 'shadow',
-  'trees', 'people', 'ground', 'grade', 'story',
+  'trees', 'people', 'ground', 'grade', 'fog', 'story',
 ] as const;
 const DEFAULT_OFF = [] as const;
 export type FxName = (typeof DEFAULT_ON)[number] | (typeof DEFAULT_OFF)[number];

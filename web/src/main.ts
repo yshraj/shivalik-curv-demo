@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import {
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial,
-  Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Sphere, Texture, Vector2, Vector3,
+  Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShaderChunk, Sphere, Texture, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -104,6 +104,16 @@ renderer.debug.checkShaderErrors = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
+
+// `?fx=fog`: height-dependent fog. The built-in fog depends on view distance only; here the factor is
+// raised near the ground and lowered with altitude, so the street level haze thickens while the tower
+// crown stays crisp. Applied by patching the shared fog chunks before any program compiles.
+if (fx('fog')) {
+  ShaderChunk.fog_pars_vertex = ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying float vFogY;');
+  ShaderChunk.fog_vertex = ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;', 'vFogDepth = - mvPosition.z;\n\tvFogY = ( inverse( viewMatrix ) * mvPosition ).y;');
+  ShaderChunk.fog_pars_fragment = ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying float vFogY;');
+  ShaderChunk.fog_fragment = ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix(', 'fogFactor = clamp( fogFactor * mix( 1.2, 0.7, smoothstep( 0.0, 150.0, vFogY ) ), 0.0, 1.0 );\n\n\tgl_FragColor.rgb = mix(');
+}
 
 const scene = new Scene();
 scene.fog = new FogExp2(0xc4d4e1, 0.0003);
