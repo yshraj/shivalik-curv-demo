@@ -11,6 +11,7 @@ import { KEYS } from './rig';
 import { OCC, ROADS, STATS, TOWER_KEEP, RAMP, carriagewayClearance, isSurfaced, nearestRoad, occNear, offsetPolyline, polylineLength, polylineNormals, slicePolyline } from './site/network';
 import { buildTrees, type Trees } from './trees';
 import { buildProps, type Props } from './props';
+import { buildPeople, type People } from './people';
 import { buildTraffic, type Traffic } from './traffic';
 import { validate } from './site/validate';
 import { mark, yieldMain } from './perf';
@@ -45,6 +46,8 @@ export interface Context {
     lanes: number;
     osmBuildings: number;
     illustrativeBuildings: number;
+    /** `?fx=people`: placed figures (0 when the flag is off) */
+    people: number;
   };
   dispose(): void;
 }
@@ -95,13 +98,16 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
 
   onStep?.('trees');
   const corridor = cameraCorridor();
-  const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor));
+  const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor), q.mobile);
   group.add(trees.group);
   await finished('trees');
 
   onStep?.('props');
   const props: Props = buildProps(q.mobile, buildings.footprints);
   group.add(props.group);
+  // human scale: figures on the footways and at the drop-off (`?fx=people`), inside the props step
+  const people: People | null = buildPeople(q.mobile, buildings.footprints, props.parked, KEEP_CLEAR);
+  if (people) group.add(people.group);
   await finished('props');
 
   // H5: Build moving traffic
@@ -193,6 +199,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
       lanes: traffic.stats.lanes,
       osmBuildings: buildings.stats.osm,
       illustrativeBuildings: buildings.stats.illustrative,
+      people: people?.count ?? 0,
       ...props.stats,
       cars: props.stats.cars + traffic.stats.cars,  // H5: Include moving traffic count
     },
@@ -201,6 +208,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
       buildings.uniforms.uNight.value = glow;
       trees.setNight(glow);
       props.setNight(lamp);
+      people?.setNight(glow);
       traffic.setNight(lamp);  // H5: Update traffic lights
       headMat.color.copy(lampBase).multiplyScalar(0.25 + lamp * 0.5);
       poolMat.opacity = lamp * 0.30;
@@ -219,10 +227,10 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
     laneInfo(id: number) { const l = traffic.graph.lanes[id]; return l && { id, road: l.road.id, cls: l.road.cls, oneway: l.road.oneway, width: l.road.width, from: l.from, to: l.to, next: l.next, len: l.len, a: l.pts[0], b: l.pts[l.pts.length - 1] }; },
     validation() {
       const snap = { buildings: buildings.placed, trees: trees.positions, lamps: lamps2Out, cars: traffic.snapshot(), parked: props.parked };
-      return { network: STATS, recycledStuck: traffic.recycledStuck, ...validate(snap, traffic.graph) };
+      return { network: STATS, recycledStuck: traffic.recycledStuck, people: people ? { count: people.count, violations: people.violations, positions: people.positions } : null, trees: trees.positions, ...validate(snap, traffic.graph) };
     },
     dispose() {
-      ground.dispose(); roads.dispose(); buildings.dispose(); trees.dispose(); props.dispose(); traffic.dispose();
+      ground.dispose(); roads.dispose(); buildings.dispose(); trees.dispose(); props.dispose(); traffic.dispose(); people?.dispose();
       headMat.dispose(); poolMat.dispose(); disposables.forEach((d) => d.dispose());
     },
   };

@@ -3,6 +3,10 @@ import {
   RepeatWrapping, SRGBColorSpace,
 } from 'three';
 import { AREAS, DROPOFF, FOOTPRINTS, PLOT, RAMP, ROADS, isSurfaced } from './site/network';
+import { fx } from './fx';
+
+/** `?fx=ground`: near-field soil grain, gravel speckle and grass tone, under about 85 m (GR1). */
+const FX_GROUND = fx('ground');
 
 /**
  * Real site geometry flag: set via ?site=legacy URL param to use the old procedural grid.
@@ -446,6 +450,24 @@ const cloudShadowUniforms = {
 };
 
 /**
+ * GR1 near-field detail, fading with camera distance and with the pixel footprint (fwidth), so the
+ * grain never shimmers or tiles at range. Speckles are 0.25 m cells, grain is 9 per metre.
+ */
+const GROUND_DETAIL = `{
+  float dCam = length(vWorldPos - cameraPosition);
+  float fwG = length(fwidth(w));
+  float nearD = 1.0 - smoothstep(40.0, 85.0, dCam);
+  // each octave fades by its own pixel footprint: the 1 m tone holds to about 0.4 m/px, the 9/m grain and speckle to 0.05 m/px
+  float fTone = nearD * (1.0 - smoothstep(0.25, 0.6, fwG));
+  float fGrain = nearD * (1.0 - smoothstep(0.02, 0.06, fwG));
+  float tone = cloudNoise(w * 0.9) * 0.6 + cloudNoise(w * 3.1 + 5.7) * 0.4;
+  float grain = cloudNoise(w * 9.0) * 0.55 + cloudHash(floor(w * 40.0)) * 0.45;
+  diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * tone, fTone) * mix(1.0, 0.8 + 0.4 * grain, fGrain);
+  float stone = step(0.955, cloudHash(floor(w * 4.0) + 3.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.28, 1.2) * (0.8 + 0.4 * cloudHash(floor(w * 4.0))), stone * fGrain * 0.7);
+}`;
+
+/**
  * M2: Inject cloud shadow shader code into MeshStandardMaterial.
  * Uses fbm noise to create slowly moving shadow patches.
  * Only active during day (strength fades to 0 at night).
@@ -463,6 +485,7 @@ function addCloudShadowShader(mat: MeshStandardMaterial) {
   float detail = 0.5 * g1 + 0.3 * g2 + 0.2 * g3;
   float near = 1.0 - smoothstep(0.2, 2.5, fw);
   diffuseColor.rgb *= mix(1.0, 0.72 + 0.56 * detail, near);
+  ${FX_GROUND ? GROUND_DETAIL : ''}
 }`);
   };
 }

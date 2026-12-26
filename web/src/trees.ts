@@ -1,10 +1,11 @@
 import {
   BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group,
-  IcosahedronGeometry, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, Object3D,
-  PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
+  IcosahedronGeometry, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Object3D,
+  Material, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './ground';
+import { fx } from './fx';
 import type { Obstacle } from './buildings';
 import {
   AREAS, OCC, PLOT, ROADS, TOWER_KEEP, RAMP, DROPOFF, carriagewayClearance, isFreeGround, isSurfaced, occAt, occNear, offsetPolyline,
@@ -59,6 +60,14 @@ function vnoise(x: number, y: number, z: number) {
 }
 
 type Pal = { dark: Color; mid: Color; hi: Color };
+
+/**
+ * `?fx=-trees` restores the V5 canopies exactly. With the flag on, leaves are opaque geometry
+ * (no alphaMap or alphaTest), because GTAOPass renders its normal buffer with a MeshNormalMaterial
+ * override that ignores alphaTest: alpha-tested cards draw square dark AO halos on desktop.
+ */
+const FX_TREES = fx('trees');
+const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const GREEN: Pal = { dark: LEAF_DARK, mid: LEAF_MID, hi: LEAF_HI };
 
 /** One foliage cluster: a sphere pushed in and out by two octaves of noise. */
@@ -68,14 +77,18 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
   const col = new Float32Array(p.count * 3);
   const nor = new Float32Array(p.count * 3);
   const c = new Color();
+  // `?fx=trees`: the core sits inside its leaf cards, so it is smaller and darker
+  const core = FX_TREES ? 0.7 : 1;
   for (let i = 0; i < p.count; i++) {
     const x0 = p.getX(i), y0 = p.getY(i), z0 = p.getZ(i);
     const len = Math.hypot(x0, y0, z0) || 1;
     const nx = x0 / len, ny = y0 / len, nz = z0 / len;
     const lo = vnoise(nx * 1.9 + seed, ny * 1.9, nz * 1.9);
     const hi = vnoise(nx * 5.4 + seed * 3, ny * 5.4, nz * 5.4);
-    const bump = 0.72 + 0.5 * lo + 0.2 * hi;
-    p.setXYZ(i, nx * bump * l.r + l.x, ny * bump * l.r * l.flat + l.y, nz * bump * l.r + l.z);
+    // `?fx=trees`: a finer ragged edge breaks the lobe outline (no extra triangles)
+    const ragged = FX_TREES ? 0.3 * (vnoise(nx * 11.5 + seed * 5, ny * 11.5, nz * 11.5) - 0.5) : 0;
+    const bump = 0.72 + 0.5 * lo + 0.2 * hi + ragged;
+    p.setXYZ(i, nx * bump * l.r * core + l.x, ny * bump * l.r * l.flat * core + l.y, nz * bump * l.r * core + l.z);
     // Foliage catches sky light from above; a true sphere normal reads as a plastic ball.
     let mx = nx * 0.55, my = ny * 0.62 + 0.5, mz = nz * 0.55;
     const ml = Math.hypot(mx, my, mz) || 1;
@@ -84,6 +97,8 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
     const t = Math.min(1, Math.max(0, 0.46 + 0.5 * ny + 0.35 * (hi - 0.5)));
     c.copy(pal.dark).lerp(pal.mid, Math.min(1, t * 1.6));
     if (t > 0.6) c.lerp(pal.hi, (t - 0.6) / 0.4 * 0.7);
+    // inner and lower canopy sit in shade under the outer leaves
+    if (FX_TREES) c.multiplyScalar(0.7 + 0.3 * ss(-0.6, 0.6, ny));
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
   g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
@@ -102,7 +117,12 @@ function woodGeo(from: Vector3, to: Vector3, r0: number, r1: number, sides: numb
   const n = g.attributes.position.count;
   const col = new Float32Array(n * 3);
   const c = TRUNK_A.clone().lerp(TRUNK_B, dark);
-  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  const py = g.attributes.position;
+  for (let i = 0; i < n; i++) {
+    // contact darkening: the bark at the root flare sits in its own shade
+    const f = FX_TREES ? 0.5 + 0.5 * ss(0, 1.6, py.getY(i)) : 1;
+    col[i * 3] = c.r * f; col[i * 3 + 1] = c.g * f; col[i * 3 + 2] = c.b * f;
+  }
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
   g.deleteAttribute('uv');
   return g;
@@ -156,7 +176,7 @@ const KINDS: Record<Kind, KindCfg> = {
  * Many small clusters give a ragged, see-through outline (the previous five big
  * lobes read as green balls); the wood stays visible between them.
  */
-function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2): { geo: BufferGeometry; fringe: BufferGeometry | null } {
+function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { geo: BufferGeometry; fringe: BufferGeometry | null } {
   const cfg = KINDS[kind];
   const R = rng(seed * 7919 + 17);
   const parts: BufferGeometry[] = [];
@@ -224,7 +244,9 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2): { geo: BufferGeometr
   const geo = mergeGeometries(parts, false)!;
   parts.forEach((p) => p.dispose());
   geo.computeBoundingSphere();
-  return { geo, fringe: lod === 2 ? null : fringeGeo(cards, lod === 0 ? 2 : 1, seed, pal) };
+  // `?fx=trees`: 8 cards per lobe at LOD0 and 4 at LOD1 (half on mobile); V5 used 2 and 1
+  const per = FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
+  return { geo, fringe: lod === 2 ? null : fringeGeo(cards, per, seed, pal) };
 }
 
 /**
@@ -265,7 +287,7 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
     for (let k = 0; k < per; k++) {
       const a = R() * Math.PI * 2, b = Math.acos(1 - 1.6 * R());
       const nx = Math.sin(b) * Math.cos(a), ny = Math.cos(b), nz = Math.sin(b) * Math.sin(a);
-      const w = l.r * (0.95 + R() * 0.5);
+      const w = l.r * (FX_TREES ? 0.55 + 0.35 * R() : 0.95 + R() * 0.5);
       const g = new PlaneGeometry(w * 2, w * 1.7);
       g.rotateZ((R() - 0.5) * 1.6);
       g.rotateY(a + Math.PI / 2);
@@ -273,6 +295,13 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
       g.translate(l.x + nx * l.r * 0.72, l.y + ny * l.r * l.flat * 0.72, l.z + nz * l.r * 0.72);
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
+      if (FX_TREES) {
+        // bent normal: the lobe's outward direction, biased up (cards are lit like the canopy)
+        const bn = new Float32Array(n * 3);
+        const bx = nx * 0.55, by = ny * 0.62 + 0.5, bz = nz * 0.55, bl = Math.hypot(bx, by, bz) || 1;
+        for (let q = 0; q < n; q++) { bn[q * 3] = bx / bl; bn[q * 3 + 1] = by / bl; bn[q * 3 + 2] = bz / bl; }
+        g.setAttribute('normal', new Float32BufferAttribute(bn, 3));
+      }
       const t = Math.min(1, Math.max(0, 0.5 + 0.5 * ny));
       c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45);
       for (let q = 0; q < n; q++) { col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
@@ -290,7 +319,7 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
 interface SpeciesLod { geo: BufferGeometry; fringe: BufferGeometry | null }
 interface Species { name: Kind; weight: number; lods: [SpeciesLod, SpeciesLod, SpeciesLod]; doubleSided: boolean }
 
-function makeSpecies(): Species[] {
+function makeSpecies(mobile: boolean): Species[] {
   /**
    * V5: Rebalanced species distribution without flowering trees.
    * Rain trees and neem dominate (as in real GIFT City), with accent conifers and palms.
@@ -303,9 +332,20 @@ function makeSpecies(): Species[] {
   ];
   return defs.map((d) => ({
     name: d.kind, weight: d.weight, doubleSided: false,
-    lods: [genTree(d.kind, d.seed, 0), genTree(d.kind, d.seed, 1), genTree(d.kind, d.seed, 2)],
+    lods: [genTree(d.kind, d.seed, 0, mobile), genTree(d.kind, d.seed, 1, mobile), genTree(d.kind, d.seed, 2, mobile)],
   }));
 }
+
+/**
+ * `?fx=trees`: GTAOPass draws the scene's normal buffer with a MeshNormalMaterial override, which ignores
+ * alphaTest, so alpha-tested cards leave square AO halos. The override material is the only one that
+ * is a MeshNormalMaterial, so cards draw nothing in that pass (an empty draw range is read after
+ * onBeforeRender) and are restored straight after, for colour and shadow passes.
+ */
+function skipInNormalPass(_r: unknown, _s: unknown, _c: unknown, geometry: BufferGeometry, material: Material) {
+  geometry.setDrawRange(0, (material as Material & { isMeshNormalMaterial?: boolean }).isMeshNormalMaterial ? 0 : Infinity);
+}
+function restoreRange(_r: unknown, _s: unknown, _c: unknown, geometry: BufferGeometry) { geometry.setDrawRange(0, Infinity); }
 
 export interface Trees {
   group: Group;
@@ -316,8 +356,8 @@ export interface Trees {
   dispose(): void;
 }
 
-export function buildTrees(radius: number, spacingScale: number, footprints: Obstacle[], keepClear: Obstacle[]): Trees {
-  const sp = makeSpecies();
+export function buildTrees(radius: number, spacingScale: number, footprints: Obstacle[], keepClear: Obstacle[], mobile = false): Trees {
+  const sp = makeSpecies(mobile);
   const R = rng(4242);
   const obstacles = footprints.concat(keepClear);
   const NEAR = 300;
@@ -442,8 +482,9 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
   }
 
   const group = new Group();
+  let discTex: CanvasTexture | null = null;
   const geos: BufferGeometry[] = [];
-  const mats: MeshStandardMaterial[] = [];
+  const mats: (MeshStandardMaterial | MeshBasicMaterial)[] = [];
   const uTime = { value: 0 };
   const uNight = { value: 0 };
   const dummy = new Object3D();
@@ -534,6 +575,14 @@ float treeHash(vec2 p) {
   const leafTex = leafMask(256);
   const fringeMat = () => {
     const m = swayMat();
+    if (FX_TREES) {
+      const prev = m.onBeforeCompile;
+      m.onBeforeCompile = (sh, r) => {
+        prev(sh, r);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+      };
+      m.customProgramCacheKey = () => 'curv-trees-fringe-bent';
+    }
     m.alphaMap = leafTex;
     m.alphaTest = 0.4;
     m.side = DoubleSide;
@@ -580,6 +629,10 @@ float treeHash(vec2 p) {
         fmesh.castShadow = lod === 0;
         fmesh.receiveShadow = false;
         fmesh.frustumCulled = false;
+        // `?fx=trees`: GTAOPass renders normals with a MeshNormalMaterial override that ignores alphaTest,
+        // so alpha-tested cards draw square AO halos. Skip the cards in that pass only (an empty draw range
+        // is read after onBeforeRender); the lobes still occlude, and the cards render normally in colour and shadow.
+        if (FX_TREES) { fmesh.onBeforeRender = skipInNormalPass; fmesh.onAfterRender = restoreRange; }
         group.add(fmesh);
       }
       total += list.length;
@@ -669,7 +722,41 @@ float treeHash(vec2 p) {
     // no shadow receipt: a vertical card with an up-facing normal gets shadow-map acne (black blotches)
     sm.frustumCulled = false; sm.receiveShadow = false; sm.castShadow = false;
     sm.name = 'scrub';
+    if (FX_TREES) { sm.onBeforeRender = skipInNormalPass; sm.onAfterRender = restoreRange; }
     group.add(sm);
+  }
+
+  // Contact darkening under each canopy (`?fx=trees`): a soft dark disc just above the ground,
+  // no depth write and no alpha test, so it cannot draw a square edge.
+  if (FX_TREES && insts.some((t) => t.sp < sp.length)) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const cx = cv.getContext('2d')!;
+    const gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(0,0,0,0.32)'); gr.addColorStop(0.45, 'rgba(0,0,0,0.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
+    const tex = new CanvasTexture(cv);
+    tex.colorSpace = SRGBColorSpace;
+    const dm = new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: '#000000' });
+    const dg = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    // canopy radius per species (metres at unit scale): rain, neem, column, palm
+    const CANOPY_R = [6.5, 5.0, 2.4, 3.2];
+    const drawn = insts.filter((t) => t.sp < sp.length);   // median trees (sp 7, 8) are not drawn
+    const dm4 = new Matrix4();
+    const discs = new InstancedMesh(dg, dm, drawn.length);
+    drawn.forEach((t, i) => {
+      const k = t.sp <= 1 ? 0 : t.sp <= 3 ? 1 : t.sp === 4 ? 2 : 3;
+      const r = CANOPY_R[k] * t.s * 0.9;
+      dm4.makeScale(2 * r, 1, 2 * r).setPosition(t.x, 0.035, t.z);
+      discs.setMatrixAt(i, dm4);
+    });
+    discs.instanceMatrix.needsUpdate = true;
+    discs.frustumCulled = false;
+    discs.renderOrder = 3;   // after the near ground layer (renderOrder 2), so it is not painted over
+    discs.castShadow = false; discs.receiveShadow = false;
+    group.add(discs);
+    geos.push(dg); mats.push(dm);
+    discTex = tex;
   }
 
   return {
@@ -677,6 +764,6 @@ float treeHash(vec2 p) {
     positions: insts.map((t) => ({ x: t.x, z: t.z, s: t.s })),
     tick(t) { uTime.value = t; },
     setNight(n) { uNight.value = n; },
-    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); leafTex.dispose(); },
+    dispose() { geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); leafTex.dispose(); discTex?.dispose(); },
   };
 }
