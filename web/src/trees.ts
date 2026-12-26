@@ -527,11 +527,7 @@ float cl = ln(vOP * 1.55) * 0.65 + ln(vOP * 4.8) * 0.35;
 diffuseColor.rgb *= 0.50 + 0.50 * cl;
 // Foliage at night is nearly monochrome; keeping it green is a classic tell.
 float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.82, 0.90, 1.08), uNight * 0.72);`)
-        .replace('#include <opaque_fragment>', FX_TREES ? `// Low warm sun on pale olive reads cream with hard edges; pull bright leaf back toward green.
-float ol = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-outgoingLight *= min(1.0, 0.55 / max(ol, 1e-4));\nfloat sl = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));\noutgoingLight = mix(outgoingLight, vec3(sl) * vec3(0.70, 0.98, 0.50), smoothstep(0.1, 0.5, ol) * 0.8);
-#include <opaque_fragment>` : '#include <opaque_fragment>');
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.82, 0.90, 1.08), uNight * 0.72);`);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform float uTime;
@@ -633,7 +629,7 @@ float treeHash(vec2 p) {
         fmesh.instanceMatrix.needsUpdate = true;
         if (fmesh.instanceColor) fmesh.instanceColor.needsUpdate = true;
         fmesh.castShadow = lod === 0;
-        fmesh.receiveShadow = false;
+        fmesh.receiveShadow = FX_TREES; // cards in a canopy's own shadow must go dark like the lobes beside them
         fmesh.frustumCulled = false;
         // `?fx=trees`: GTAOPass renders normals with a MeshNormalMaterial override that ignores alphaTest,
         // so alpha-tested cards draw square AO halos. Skip the cards in that pass only (an empty draw range
