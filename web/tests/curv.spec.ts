@@ -192,7 +192,7 @@ test('failed model request shows recovery UI and retry succeeds', async ({ page 
 test('city context failure degrades to tower-only', async ({ page }) => {
   await page.route('**/assets/context-*.js', (r) => r.abort());
   await page.goto('/');
-  await page.waitForFunction(() => (window as unknown as { __curv: Diag }).__curv.ready, null, { timeout: 150_000 });
+  await page.waitForFunction(() => (window as unknown as { __curv?: Diag }).__curv?.ready, null, { timeout: 150_000 });
   await page.waitForTimeout(9000);
   await expect(page.locator('#veil')).toHaveClass(/gone/);
   expect((await diag(page)).contextReady).toBe(false);

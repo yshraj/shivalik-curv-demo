@@ -48,14 +48,15 @@ shivalik-curv/
 - **Never hard-code dimensions** - always read from `curv_params.json`
 - Every value has a confidence tag (`high`, `med`, `low`, `unknown`)
 - Disputed values noted; don't promote estimates to facts
+- `curv_params.json` holds the v3 values (matches the shipped GLB); `curv_params_v3.json` is its snapshot
 
 ### Key Verified Facts
 | Property | Value | Status |
 |----------|-------|--------|
-| Height | 117-120m | Verified (190m rejected) |
+| Height | 117-120m (model: 121.5m) | Verified (190m rejected) |
 | Floors | G+31 | Verified |
 | Total twist | ~38° | Interpreted (not per floor) |
-| Lean | 20-25m | Architect-stated |
+| Lean | 20-25m stated; model uses 7.8m | Architect-stated; 7.8m is a drawing fit |
 
 ### What's NOT Tracked (in .gitignore)
 - `modeling/blend/` - Large Blender source files

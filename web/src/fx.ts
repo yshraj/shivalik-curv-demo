@@ -1,0 +1,24 @@
+/**
+ * Visual-effect switches. Every V6 change to the look sits behind one token so it can be compared
+ * with, or rolled back to, the V5 look: `?fx=none` disables all, `?fx=-trees,-people` disables some,
+ * `?fx=edgelight` adds an off-by-default one.
+ */
+const DEFAULT_ON = [
+  'sun', 'halo', 'frame', 'glassframe', 'panes', 'probe', 'blinds', 'band', 'lobby', 'shadow',
+  'trees', 'people', 'ground', 'grade', 'traffic', 'sky',
+] as const;
+const DEFAULT_OFF = ['edgelight', 'fog'] as const;
+export type FxName = (typeof DEFAULT_ON)[number] | (typeof DEFAULT_OFF)[number];
+
+export function parseFx(search: string): (name: FxName) => boolean {
+  const raw = (new URLSearchParams(search).get('fx') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const none = raw.includes('none');
+  const set = new Set<string>(none ? [] : DEFAULT_ON);
+  for (const t of raw) {
+    if (t === 'none') continue;
+    if (t.startsWith('-')) set.delete(t.slice(1)); else set.add(t);
+  }
+  return (name) => set.has(name);
+}
+
+export const fx = parseFx(typeof location === 'undefined' ? '' : location.search);
