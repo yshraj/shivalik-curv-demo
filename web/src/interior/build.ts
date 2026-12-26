@@ -3,6 +3,7 @@
  * textures are drawn on canvases. Furniture and finishes are ESTIMATED / illustrative, not from the project.
  * Draw-call plan: shell about 14, fit-out about 14, rest 1-2 each. Everything repeated is instanced.
  */
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute,
   Group, InstancedMesh, Matrix3, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
@@ -151,8 +152,10 @@ function merge(parts: { g: BufferGeometry; m: Matrix4 }[]): BufferGeometry {
   return out;
 }
 
+/** A box with softened edges (one bevel segment), so furniture catches a highlight on every edge. */
+const rbox = (w: number, h: number, d: number, r = 0.012) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): { g: BufferGeometry; m: Matrix4 } =>
-  ({ g: new BoxGeometry(w, h, d), m: new Matrix4().makeTranslation(x, y, z) });
+  ({ g: rbox(w, h, d), m: new Matrix4().makeTranslation(x, y, z) });
 
 export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuality: boolean, lib: InteriorLib): RoomBuild {
   const owned: Owned = { geos: [], mats: [], texs: [] };
@@ -343,7 +346,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     doorPivots.push(pivot);
     if (r === L.rooms[0] && L.table) {
       const t = L.table;
-      add(new Mesh(geo(new BoxGeometry(2.4, 0.04, 1.1)), woodM)).position.set(t.cx, fy + 0.74, t.cz);
+      add(new Mesh(geo(rbox(2.4, 0.04, 1.1)), woodM)).position.set(t.cx, fy + 0.74, t.cz);
       const legG = merge([box(0.06, 0.72, 0.6, -0.9, 0.36, 0), box(0.06, 0.72, 0.6, 0.9, 0.36, 0)]);
       add(new Mesh(geo(legG), metal)).position.set(t.cx, fy, t.cz);
       // a wall screen on the north partition
@@ -380,10 +383,10 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   }
   /** A cylinder part, placed. */
   const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, seg = 14) => ({ g: new CylinderGeometry(rt, rb, h, seg), m: new Matrix4().makeTranslation(x, y, z) });
-  inst(new BoxGeometry(1.55, 0.03, 0.76), deskTop, tops);
+  inst(rbox(1.55, 0.03, 0.76), deskTop, tops);
   inst(merge([box(0.05, 0.72, 0.6, -0.72, 0.36, 0), box(0.05, 0.72, 0.6, 0.72, 0.36, 0), box(1.44, 0.06, 0.04, 0, 0.66, 0)]), whiteMetal, legs);
-  inst(new BoxGeometry(3.14, 0.4, 0.04), felt, dividers);
-  inst(new BoxGeometry(0.62, 0.37, 0.025), screenBack, screens);
+  inst(rbox(3.14, 0.4, 0.04), felt, dividers);
+  inst(rbox(0.62, 0.37, 0.025), screenBack, screens);
   inst(new PlaneGeometry(0.59, 0.34).translate(0, 0, 0.0135), screenMat, screens);
   inst(merge([box(0.05, 0.22, 0.04, 0, 0.11, 0), box(0.24, 0.015, 0.16, 0, 0.008, 0)]), screenBack, stands);
   inst(new BoxGeometry(0.42, 0.02, 0.15), screenBack, keys);
@@ -421,8 +424,8 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   inst(merge(blades), std({ color: '#47703a', roughness: 0.65, side: DoubleSide }), plants);
   if (L.counter) {
     const c = L.counter;
-    add(new Mesh(geo(new BoxGeometry(c.hx * 2, 1.02, c.hz * 2)), std({ map: slat, roughness: 0.6 }))).position.set(c.cx, fy + 0.53, c.cz);
-    add(new Mesh(geo(new BoxGeometry(c.hx * 2 + 0.08, 0.05, c.hz * 2 + 0.08)), std({ color: '#e9e7e2', roughness: 0.25 }))).position.set(c.cx, fy + 1.07, c.cz);
+    add(new Mesh(geo(rbox(c.hx * 2, 1.02, c.hz * 2)), std({ map: slat, roughness: 0.6 }))).position.set(c.cx, fy + 0.53, c.cz);
+    add(new Mesh(geo(rbox(c.hx * 2 + 0.08, 0.05, c.hz * 2 + 0.08)), std({ color: '#e9e7e2', roughness: 0.25 }))).position.set(c.cx, fy + 1.07, c.cz);
   }
 
   // contact shadows under furniture and columns: one instanced draw of soft radial planes
