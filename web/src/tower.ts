@@ -126,15 +126,34 @@ function build(root: Group): Tower {
    * with height and keep a warm cast, or the tower reads as a lit cage.
    */
   const frame = new MeshStandardMaterial({ color: new Color('#eeece6'), roughness: 0.48, metalness: 0.02 });
+  frame.customProgramCacheKey = () => `curv-frame-${+fx('facade')}${+fx('frame')}`;
   frame.onBeforeCompile = (sh) => {
     sh.uniforms.uWash = u.uWash;
     sh.uniforms.uWashCol = u.uWashCol;
     sh.uniforms.uGlow = u.uGlow;
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uWash; uniform vec3 uWashCol; uniform float uGlow;${COMMON}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWash; uniform vec3 uWashCol; uniform float uGlow;${COMMON}${fx('facade') ? `\nfloat cvVnF(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}`)
       // Painted concrete at night is not white: it is a mid-grey lit by a few lamps.
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.3' : '0.52'} * uGlow;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.3' : '0.52'} * uGlow;${fx('facade') ? `
+{
+  // V7: cast concrete. Soft mottling at two scales, faint vertical rain streaks and a slightly dirtier base
+  float m1 = cvVnF(vWPos.xz * 0.9 + vWPos.y * 0.35), m2 = cvVnF(vWPos.xz * 3.3 + vWPos.y * 1.3 + 7.0);
+  float st = cvVnF(vec2((vWPos.x + vWPos.z) * 1.7, vWPos.y * 0.07));
+  float dirt = 1.0 - smoothstep(0.0, 26.0, vWPos.y);
+  diffuseColor.rgb *= 0.84 + 0.2 * m1 + 0.1 * m2;
+  diffuseColor.rgb *= 1.0 - 0.15 * smoothstep(0.5, 0.9, st) - 0.14 * dirt * (0.4 + 0.6 * m2);
+}` : ''}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${fx('facade') ? `
+roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9) - 0.5) * 0.22, 0.2, 1.0);` : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${fx('facade') ? `
+{
+  // fine casting texture as a bump: derivatives of a world-space height, faded out with distance by the fwidth term
+  float hh = cvVnF(vWPos.xz * 11.0 + vWPos.y * 4.0) * 0.6 + cvVnF(vWPos.xz * 37.0 + vWPos.y * 14.0) * 0.4;
+  vec2 dh = vec2(dFdx(hh), dFdy(hh));
+  float fade = 1.0 - smoothstep(0.35, 1.0, length(fwidth(vWPos)) * 40.0);
+  normal = normalize(normal - 1.4 * fade * (vec3(dh.x, dh.y, 0.0)));
+}` : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   // Podium and landscape uplighting: bright at the base, almost gone by the crown,

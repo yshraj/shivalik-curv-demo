@@ -135,6 +135,7 @@ sun.shadow.mapSize.set(shadowSize, shadowSize);
 const E = q.shadowExtent;
 Object.assign(sun.shadow.camera, { left: -E, right: E, top: E, bottom: -E, near: 10, far: 1400 });
 sun.shadow.bias = -0.00022;
+if (fx('shadow')) sun.shadow.radius = q.mobile ? 1.6 : 2.6; // V7: PCF taps scale with radius, so the penumbra softens at no extra cost
 sun.shadow.normalBias = 0.28;
 sun.target.position.set(TOWER.cx, 40, TOWER.cz);
 scene.add(sun, sun.target);
@@ -208,6 +209,35 @@ if (!q.mobile) {
 const bloom = new UnrealBloomPass(new Vector2(1, 1), 0.0, 0.62, 0.86);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// `?fx=shafts`: screen-space sun shafts. Bright pixels near the sun are smeared radially towards it; the tower and
+// trees block them naturally because they are dark. Strong with a low sun, almost off at noon and at night.
+const shaftU = { uSun: { value: new Vector2(0.5, 0.5) }, uStr: { value: 0 } };
+const shaftPass = fx('shafts') ? new ShaderPass({
+  name: 'CurvShafts',
+  uniforms: { tDiffuse: { value: null }, uSun: shaftU.uSun, uStr: shaftU.uStr },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uSun; uniform float uStr; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      if (uStr < 0.002) { gl_FragColor = c; return; }
+      vec2 d = (uSun - vUv);
+      float len = length(d);
+      vec2 stp = d / float(${q.mobile ? 14 : 28}) * 0.9;
+      vec2 uv = vUv + stp * h(vUv * 931.7);
+      vec3 acc = vec3(0.0); float w = 1.0, wsum = 0.0;
+      for (int i = 0; i < ${q.mobile ? 14 : 28}; i++) {
+        vec3 s = texture2D(tDiffuse, uv).rgb;
+        float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
+        acc += s * smoothstep(0.55, 0.9, l) * w; wsum += w;
+        uv += stp; w *= 0.955;
+      }
+      acc /= max(wsum, 1.0);
+      float fall = exp(-len * 1.6);
+      gl_FragColor = vec4(min(c.rgb + acc * uStr * fall * vec3(1.0, 0.93, 0.82), vec3(1.0)), c.a);
+    }`,
+}) : null;
+if (shaftPass) composer.addPass(shaftPass);
 // `?fx=grade`: a light photographic grade on the tone-mapped image (sRGB). A gentle S-curve for
 // contrast, warm shadows and cool highlights, and a faint vignette. One full-screen pass, no extra targets.
 if (fx('grade')) {
@@ -239,6 +269,7 @@ let tower: Tower | null = null;
 let ctx: Context | null = null;
 const st = makeState();
 const sunDir = new Vector3();
+const shaftSunP = new Vector3();
 const themeNight = () => document.documentElement.dataset.theme === 'night';
 let envDirty = true, lastEnv = 0;
 // Floor walkthrough: pick a floor, walk an office. Its chunk is requested on the first Enter only.
@@ -629,6 +660,12 @@ function tick(now: number) {
 
   updateReflection(dt); // before the counters reset, so a probe capture is not counted as frame cost
   renderer.info.reset(); // composer runs several passes; count them all, not just the last
+  if (shaftPass) {
+    const p = shaftSunP.copy(sunDir).multiplyScalar(2000).add(camera.position).project(camera);
+    const facing = p.z < 1 ? 1 : 0;
+    shaftPass.uniforms.uSun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
+    shaftPass.uniforms.uStr.value = facing * (0.04 + 0.26 * (1 - Math.min(1, Math.max(0, (sunDir.y - 0.12) / 0.5)))) * (1 - st.night) * (sunDir.y > -0.02 ? 1 : 0);
+  }
   composer.render();
 
   emaDt += (dt - emaDt) * 0.05;
