@@ -135,6 +135,7 @@ export function installInterior(deps: InteriorDeps): Interior {
       enter, exit, get state() { return room?.state ?? 'idle'; },
       debug: () => room?.debug() ?? null,
       teleport: (x: number, z: number) => room?.teleport(x, z) ?? false,
+      setView: (x: number, z: number, yaw: number, pitch: number) => room?.setView(x, z, yaw, pitch) ?? false,
       gpu: () => room?.gpu() ?? null,
       openPanel: (l: number) => { panel?.show(l, false); },
       panelOpen: () => !!panel?.open,

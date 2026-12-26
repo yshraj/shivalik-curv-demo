@@ -172,6 +172,13 @@ export class Room {
     return true;
   }
 
+  /** Test hook: teleport (if the spot is free) and turn the view, for the scripted captures. */
+  setView(x: number, z: number, yaw: number, pitch: number): boolean {
+    if (this.state !== 'inside' || !this.teleport(x, z)) return false;
+    this.yaw = yaw; this.pitch = pitch; this.pose();
+    return true;
+  }
+
   /** Called when the daylight state changes. The window view is re-captured after the change settles. */
   setTod(s: TodState): void { void s; }
 
@@ -273,14 +280,20 @@ export class Room {
     this.sun.target.position.copy(this.centre);
     this.sun.color.copy(s.sunColor);
     this.sun.intensity = s.sunInt * 0.12 * (1 - s.night);
-    this.hemi.color.set('#fff8ee'); this.hemi.groundColor.set('#b7a48c'); this.hemi.intensity = 0.45 - 0.2 * s.night;
+    this.hemi.color.setRGB(1 - 0.25 * s.night, 0.97 - 0.12 * s.night, 0.93); // cooler sky light after dark this.hemi.groundColor.set('#b7a48c'); this.hemi.intensity = 0.45 - 0.2 * s.night;
     this.iScene.environment = this.envRT?.texture ?? null;
     this.iScene.environmentIntensity = 0.42 - 0.22 * s.night;
     this.iScene.background = (this.iScene.background instanceof Color ? this.iScene.background : new Color()).copy(s.horizon);
     if (this.B) {
       // values above 1 make the fittings read as light sources after tone mapping
       this.B.ceilingMat.color.set('#fff3dc').multiplyScalar(2.2 + 0.6 * s.night);
-      for (const l of this.B.lights) l.intensity = 6 + 12 * s.night;
+      // point lights are a soft fill under the fittings; the baked pools carry most of the light
+      for (const l of this.B.lights) l.intensity = 0.8 + 2.2 * s.night;
+      // ceiling tiles take more of the fittings' bounce after dark
+      this.B.tod.tile.emissiveIntensity = 0.1 + 0.12 * s.night;
+      // warm pools under the fittings grow as daylight fades; cool window light follows the sun and fades to dusk
+      this.B.tod.pool.color.set('#ffd29a').multiplyScalar(0.22 + 0.18 * s.night);
+      this.B.tod.win.color.copy(s.sunColor).multiplyScalar(0.3 * (1 - 0.85 * s.night));
     }
   }
 

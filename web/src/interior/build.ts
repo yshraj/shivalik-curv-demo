@@ -5,7 +5,8 @@
  */
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
-  BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute,
+  AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Float32BufferAttribute,
+  NoColorSpace,
   Group, InstancedMesh, Matrix3, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   MeshStandardMaterialParameters, MeshBasicMaterialParameters, PlaneGeometry, Path, PointLight, Quaternion, Shape, ShapeGeometry, ShaderMaterial, SRGBColorSpace, Vector2, Vector3,
   type CubeTexture, type Texture, type Object3D, type BufferAttribute,
@@ -21,6 +22,8 @@ export interface RoomBuild {
   owned: Owned;
   lights: PointLight[];
   ceilingMat: MeshBasicMaterial;
+  /** Materials whose strength follows the time of day (see interior.ts lighting). */
+  tod: { tile: MeshStandardMaterial; pool: MeshBasicMaterial; win: MeshBasicMaterial };
   doorPivots: Group[];
   glassMat: ShaderMaterial;
   glassSet(env: CubeTexture, center: Vector3): void;
@@ -47,29 +50,62 @@ function canvasTex(owned: Owned, size: number, draw: (g: CanvasRenderingContext2
   return t;
 }
 function seeded(seed: number) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
-/** A 2.4 m square of 0.6 m carpet tiles, laid quarter-turned so neighbours differ in tone. */
+/** Low-frequency blotches and fine speckle, so no two tiles read as a copy. */
+function speckle(g: CanvasRenderingContext2D, s: number, r: () => number, n: number, alpha: number) {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = r() > 0.5 ? `rgba(255,250,240,${alpha * r()})` : `rgba(20,18,14,${alpha * r()})`;
+    g.fillRect(r() * s, r() * s, 1 + r() * 1.5, 1 + r() * 1.5);
+  }
+}
+/** A 2.4 m square of 0.6 m carpet tiles, quarter-turned so neighbours differ, with fibre speckle and soft blotches. */
 function carpetDraw(g: CanvasRenderingContext2D, s: number) {
   const r = seeded(3), t = s / 4;
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-    const v = ((i + j) % 2 ? 114 : 118) + (r() - 0.5) * 6;
-    g.fillStyle = `rgb(${v + 4},${v},${v - 6})`; g.fillRect(i * t, j * t, t, t);
-    g.strokeStyle = 'rgba(40,36,30,0.16)';
-    for (let k = 2; k < t; k += 4) {
-      g.beginPath();
-      if ((i + j) % 2) { g.moveTo(i * t + k, j * t); g.lineTo(i * t + k, (j + 1) * t); }
-      else { g.moveTo(i * t, j * t + k); g.lineTo((i + 1) * t, j * t + k); }
-      g.stroke();
-    }
+    const v = ((i + j) % 2 ? 110 : 114) + (r() - 0.5) * 4;
+    g.fillStyle = `rgb(${v + 1},${v},${v - 2})`; g.fillRect(i * t, j * t, t, t);
   }
-  for (let i = 0; i < s * 6; i++) { g.fillStyle = r() > 0.5 ? 'rgba(255,250,240,0.10)' : 'rgba(20,18,14,0.12)'; g.fillRect(r() * s, r() * s, 1.5, 1.5); }
+  for (let k = 0; k < 40; k++) {
+    const x = r() * s, y = r() * s, rad = s * (0.04 + r() * 0.1);
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    const dark = r() > 0.5;
+    gr.addColorStop(0, dark ? 'rgba(30,26,20,0.05)' : 'rgba(255,248,236,0.05)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  g.strokeStyle = 'rgba(40,36,30,0.10)'; g.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(i * t, 0); g.lineTo(i * t, s); g.moveTo(0, i * t); g.lineTo(s, i * t); g.stroke(); }
+  speckle(g, s, r, s * 10, 0.22);
 }
-/** A 1.2 m square of acoustic ceiling tiles (two by two). */
+/** Fibre relief for the carpet normal map: fine grain with a few tufts. */
+function carpetBump(g: CanvasRenderingContext2D, s: number) {
+  const r = seeded(5);
+  g.fillStyle = '#808080'; g.fillRect(0, 0, s, s);
+  speckle(g, s, r, s * 40, 1);
+  g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1;
+  for (let i = 0; i < s * 2; i++) { const x = r() * s, y = r() * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x + r() * 3 - 1.5, y + 2 + r() * 2); g.stroke(); }
+}
+/** A 1.2 m square of acoustic ceiling tiles: off-white board, a pinhole perforation and a hairline joint. */
 function ceilingDraw(g: CanvasRenderingContext2D, s: number) {
-  g.fillStyle = '#e8e6e0'; g.fillRect(0, 0, s, s);
+  g.fillStyle = '#e9e7e1'; g.fillRect(0, 0, s, s);
   const r = seeded(11);
-  for (let i = 0; i < s * 8; i++) { g.fillStyle = 'rgba(90,86,78,0.12)'; g.fillRect(r() * s, r() * s, 1, 1); }
-  g.fillStyle = '#b9b6ae';
+  speckle(g, s, r, s * 6, 0.12);
+  const pitch = s / 60;
+  g.fillStyle = 'rgba(92,88,80,0.55)';
+  for (let y = pitch / 2; y < s; y += pitch) for (let x = pitch / 2 + (Math.round(y / pitch) % 2) * pitch / 2; x < s; x += pitch) {
+    g.beginPath(); g.arc(x, y, s / 420, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = '#bdb9b0';
   for (const k of [0, s / 2]) { g.fillRect(k, 0, 2, s); g.fillRect(0, k, s, 2); }
+}
+/** Holes are low and the joints are grooves, for the ceiling normal map. */
+function ceilingBump(g: CanvasRenderingContext2D, s: number) {
+  g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, s, s);
+  const pitch = s / 60;
+  g.fillStyle = '#202020';
+  for (let y = pitch / 2; y < s; y += pitch) for (let x = pitch / 2 + (Math.round(y / pitch) % 2) * pitch / 2; x < s; x += pitch) {
+    g.beginPath(); g.arc(x, y, s / 300, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = '#707070';
+  for (const k of [0, s / 2]) { g.fillRect(k, 0, 3, s); g.fillRect(0, k, s, 3); }
 }
 /** A 1.2 m wide run of vertical timber slats with shadow gaps, for the core walls. */
 function slatDraw(g: CanvasRenderingContext2D, s: number) {
@@ -82,23 +118,71 @@ function slatDraw(g: CanvasRenderingContext2D, s: number) {
     for (let k = 0; k < 5; k++) { const x = i * w + r() * w * 0.75; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + r() * 3 - 1.5, s); g.stroke(); }
   }
 }
+/** Slat relief: each slat is a rounded ridge with a dark gap. */
+function slatBump(g: CanvasRenderingContext2D, s: number) {
+  g.fillStyle = '#000000'; g.fillRect(0, 0, s, s);
+  const w = s / 12;
+  for (let i = 0; i < 12; i++) {
+    const gr = g.createLinearGradient(i * w, 0, (i + 0.78) * w, 0);
+    gr.addColorStop(0, '#808080'); gr.addColorStop(0.5, '#ffffff'); gr.addColorStop(1, '#808080');
+    g.fillStyle = gr; g.fillRect(i * w, 0, w * 0.78, s);
+  }
+}
+/** Desk laminate and timber: long straight grain with figure, plus a few pores. */
 function woodDraw(g: CanvasRenderingContext2D, s: number) {
   g.fillStyle = WOOD; g.fillRect(0, 0, s, s);
   const r = seeded(7);
   for (let i = 0; i < 90; i++) { g.strokeStyle = `rgba(90,55,28,${0.05 + r() * 0.12})`; g.lineWidth = 0.6 + r() * 1.6; const y = r() * s; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(s * 0.3, y + r() * 6 - 3, s * 0.6, y + r() * 6 - 3, s, y); g.stroke(); }
+  for (let i = 0; i < s * 0.8; i++) { g.fillStyle = `rgba(70,40,20,${0.08 + r() * 0.1})`; g.fillRect(r() * s, r() * s, 2 + r() * 4, 0.8); }
+}
+/** Grain relief for the wood normal map: the same grain lines as light ridges. */
+function woodBump(g: CanvasRenderingContext2D, s: number) {
+  g.fillStyle = '#808080'; g.fillRect(0, 0, s, s);
+  const r = seeded(7);
+  for (let i = 0; i < 90; i++) { g.strokeStyle = `rgba(255,255,255,${0.1 + r() * 0.2})`; g.lineWidth = 0.6 + r() * 1.6; const y = r() * s; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(s * 0.3, y + r() * 6 - 3, s * 0.6, y + r() * 6 - 3, s, y); g.stroke(); }
+}
+/** A height map in red, turned into a tangent-space normal map by central differences. Runs once per room build. */
+function normalFrom(owned: Owned, size: number, paint: (g: CanvasRenderingContext2D, s: number) => void, repeat: number, strength: number): CanvasTexture {
+  const src = document.createElement('canvas');
+  src.width = src.height = size;
+  const sg = src.getContext('2d', { willReadFrequently: true })!;
+  paint(sg, size);
+  const d = sg.getImageData(0, 0, size, size).data;
+  const out = document.createElement('canvas');
+  out.width = out.height = size;
+  const og = out.getContext('2d')!;
+  const img = og.createImageData(size, size), o = img.data;
+  const h = (x: number, y: number) => d[(((y + size) % size) * size + ((x + size) % size)) * 4] / 255;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = (h(x + 1, y) - h(x - 1, y)) * strength, dy = (h(x, y + 1) - h(x, y - 1)) * strength;
+    const il = 1 / Math.hypot(dx, dy, 1);
+    const i4 = (y * size + x) * 4;
+    o[i4] = (-dx * il * 0.5 + 0.5) * 255; o[i4 + 1] = (dy * il * 0.5 + 0.5) * 255; o[i4 + 2] = (il * 0.5 + 0.5) * 255; o[i4 + 3] = 255;
+  }
+  og.putImageData(img, 0, 0);
+  const t = new CanvasTexture(out);
+  t.wrapS = t.wrapT = 1000;
+  t.repeat.set(repeat, repeat);
+  t.colorSpace = NoColorSpace;
+  t.anisotropy = 8;
+  owned.texs.push(t);
+  return t;
+}
+/** A plan-space canvas for the baked floor and ceiling maps. Colour comes from the draw calls; it is not sRGB-converted. */
+function planTex(owned: Owned, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  owned.texs.push(t);
+  return t;
 }
 function fabricDraw(g: CanvasRenderingContext2D, s: number) {
   g.fillStyle = SOFA; g.fillRect(0, 0, s, s);
   g.strokeStyle = 'rgba(0,0,0,0.06)';
   for (let x = 0; x < s; x += 3) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
-}
-function contactDraw(g: CanvasRenderingContext2D, s: number) {
-  // a soft-edged plateau rather than a radial falloff: furniture sits on a dark footprint with a blurred rim
-  g.filter = `blur(${s * 0.055}px)`;
-  g.fillStyle = 'rgba(0,0,0,0.85)';
-  const m = s * 0.2;
-  g.beginPath(); g.roundRect(m, m, s - 2 * m, s - 2 * m, s * 0.08); g.fill();
-  g.filter = 'none';
 }
 /** A screen with a few window panes and text rows. */
 function screenDraw(g: CanvasRenderingContext2D, s: number) {
@@ -157,6 +241,80 @@ const rbox = (w: number, h: number, d: number, r = 0.012) => new RoundedBoxGeome
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): { g: BufferGeometry; m: Matrix4 } =>
   ({ g: rbox(w, h, d), m: new Matrix4().makeTranslation(x, y, z) });
 
+/**
+ * Baked plan maps for one floor, drawn over the outline's bounding box at up to 8 px per metre. They carry
+ * what a real room gets from bounce light and occlusion, at no draw-call cost beyond four flat planes:
+ * `ao` darkens the floor at walls, core, partitions and furniture; `wallAo` darkens the ceiling at walls;
+ * `pool` is warm additive light under each fitting; `win` is cool additive falloff from the glass line.
+ * The maps are clipped to the plate (outline minus atrium), so nothing shows over the void.
+ */
+function bakePlan(L: Layout, owned: Owned) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of L.outline) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+  const W = x1 - x0, H = z1 - z0;
+  const sc = Math.min(8, 1024 / Math.max(W, H));
+  const w = Math.ceil(W * sc), h = Math.ceil(H * sc);
+  const X = (x: number) => (x - x0) * sc, Y = (z: number) => (z - z0) * sc;
+  const poly = (g: CanvasRenderingContext2D, pts: Pt[]) => {
+    g.beginPath(); g.moveTo(X(pts[0].x), Y(pts[0].z));
+    for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i].x), Y(pts[i].z));
+    g.closePath();
+  };
+  const clip = (g: CanvasRenderingContext2D) => {
+    g.beginPath();
+    const add = (pts: Pt[]) => { g.moveTo(X(pts[0].x), Y(pts[0].z)); for (let i = 1; i < pts.length; i++) g.lineTo(X(pts[i].x), Y(pts[i].z)); g.closePath(); };
+    add(L.outline); if (L.atrium) add(L.atrium);
+    g.clip('evenodd');
+  };
+  /** Strokes every wall on the plan at a width in metres (both sides of each line). */
+  const walls = (g: CanvasRenderingContext2D, width: number) => {
+    g.lineWidth = width * sc; g.lineJoin = 'round';
+    poly(g, L.outline); g.stroke();
+    if (L.atrium) { poly(g, L.atrium); g.stroke(); }
+    for (const t of L.core) { poly(g, t); g.stroke(); }
+    for (const r of L.rooms) {
+      const { cx, cz, hx, hz } = r.box;
+      poly(g, [{ x: cx - hx, z: cz - hz }, { x: cx + hx, z: cz - hz }, { x: cx + hx, z: cz + hz }, { x: cx - hx, z: cz + hz }]); g.stroke();
+    }
+  };
+  const footprints = (g: CanvasRenderingContext2D, boxes: Box[], alpha: number) => {
+    g.fillStyle = `rgba(0,0,0,${alpha})`;
+    for (const b of boxes) g.fillRect(X(b.cx - b.hx), Y(b.cz - b.hz), b.hx * 2 * sc, b.hz * 2 * sc);
+  };
+  const furniture: Box[] = [...L.deskClusters, ...L.sofas, ...L.planters, ...(L.counter ? [L.counter] : [])];
+  const ao = planTex(owned, w, h, (g) => {
+    g.save(); clip(g);
+    g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(0, 0, w, h);
+    g.filter = `blur(${0.45 * sc}px)`;
+    g.strokeStyle = 'rgba(0,0,0,0.5)'; walls(g, 0.9);
+    g.filter = `blur(${0.22 * sc}px)`;
+    footprints(g, furniture, 0.42);
+    g.restore();
+  });
+  const wallAo = planTex(owned, w, h, (g) => {
+    g.save(); clip(g);
+    g.filter = `blur(${0.35 * sc}px)`;
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; walls(g, 0.6);
+    g.restore();
+  });
+  const pool = planTex(owned, w, h, (g) => {
+    g.save(); clip(g);
+    for (const p of L.lights) {
+      const r = 2.5 * sc, gr = g.createRadialGradient(X(p.x), Y(p.z), 0, X(p.x), Y(p.z), r);
+      gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.3)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(X(p.x) - r, Y(p.z) - r, r * 2, r * 2);
+    }
+    g.restore();
+  });
+  const win = planTex(owned, w, h, (g) => {
+    g.save(); clip(g);
+    // strokes of growing width, so the light is strongest at the glass and falls off inward
+    for (let k = 0; k < 8; k++) { g.strokeStyle = `rgba(255,255,255,${0.11 * (1 - k / 9)})`; g.filter = `blur(${0.6 * sc}px)`; g.lineWidth = (2 + k * 1.3) * sc; poly(g, L.outline); g.stroke(); }
+    g.restore();
+  });
+  return { ao, wallAo, pool, win, W, H, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 };
+}
+
 export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuality: boolean, lib: InteriorLib): RoomBuild {
   const owned: Owned = { geos: [], mats: [], texs: [] };
   const group = new Group();
@@ -167,7 +325,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   const geo = <T extends BufferGeometry>(g: T): T => { owned.geos.push(g); return g; };
   const add = <T extends Object3D>(m: T, parent: Object3D = group): T => { parent.add(m); return m; };
 
-  const m4 = new Matrix4(), q = new Quaternion(), s1 = new Vector3(1, 1, 1), up = new Vector3(0, 1, 0);
+  const s1 = new Vector3(1, 1, 1), up = new Vector3(0, 1, 0);
   const cen = centroid(L.outline);
   const at = (x: number, y: number, z: number, yaw = 0, sc = s1) => new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(up, yaw), sc);
   /** One instanced draw from a list of matrices. */
@@ -195,10 +353,25 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   // ---- floor and ceiling (one shape with the atrium as a hole) ----
   const holes = L.atrium ? [L.atrium] : [];
   const carpet = canvasTex(owned, 512, carpetDraw, 1 / 2.4);
-  plate(L.outline, holes, fy + 0.005, false, std({ map: carpet, roughness: 0.95, side: DoubleSide }));
-  const tiles = canvasTex(owned, 256, ceilingDraw, 1 / 1.2);
+  const carpetN = normalFrom(owned, 256, carpetBump, 1 / 2.4, 0.9);
+  plate(L.outline, holes, fy + 0.005, false, std({ map: carpet, normalMap: carpetN, roughness: 0.95, side: DoubleSide }));
+  const tiles = canvasTex(owned, 512, ceilingDraw, 1 / 1.2);
+  const tileN = normalFrom(owned, 512, ceilingBump, 1 / 1.2, 2);
   // the ceiling faces down and nothing can light it from above: a small emissive term stands in for bounce light
-  plate(L.outline, holes, cy, true, std({ map: tiles, roughness: 0.9, emissive: '#ffffff', emissiveMap: tiles, emissiveIntensity: 0.16 }));
+  const tileMat = std({ map: tiles, normalMap: tileN, roughness: 0.9, emissive: '#ffffff', emissiveMap: tiles, emissiveIntensity: 0.12 });
+  plate(L.outline, holes, cy, true, tileMat);
+
+  // baked plan maps: occlusion, light pools and window falloff (see bakePlan)
+  const bk = bakePlan(L, owned);
+  const overlay = (map: CanvasTexture, o: MeshBasicMaterialParameters) => basic({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...o });
+  const planeW = new PlaneGeometry(bk.W, bk.H).rotateX(-Math.PI / 2);
+  add(new Mesh(geo(planeW), overlay(bk.ao, { color: '#ffffff' }))).position.set(bk.cx, fy + 0.012, bk.cz);
+  const poolMat = overlay(bk.pool, { color: '#ffd29a', blending: AdditiveBlending, side: DoubleSide });
+  const winMat = overlay(bk.win, { color: '#d9ebff', blending: AdditiveBlending, side: DoubleSide });
+  add(new Mesh(geo(planeW.clone()), poolMat)).position.set(bk.cx, fy + 0.013, bk.cz);
+  add(new Mesh(geo(planeW.clone()), winMat)).position.set(bk.cx, fy + 0.014, bk.cz);
+  add(new Mesh(geo(planeW.clone()), overlay(bk.wallAo, { side: DoubleSide }))).position.set(bk.cx, cy - 0.006, bk.cz);
+  const todMats = { tile: tileMat, pool: poolMat, win: winMat };
 
   // linear light fittings, flush with the ceiling, one instanced draw
   const lightMat = basic({ color: new Color('#fff3dc') });
@@ -206,10 +379,11 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
 
   // ---- core: timber slat cladding, dark skirting and lift doors on the longest face of each block ----
   const slat = canvasTex(owned, 512, slatDraw, 1 / 1.2);
-  const cladding = std({ map: slat, roughness: 0.6, side: DoubleSide });
+  const slatN = normalFrom(owned, 256, slatBump, 1 / 1.2, 2.5);
+  const cladding = std({ map: slat, normalMap: slatN, roughness: 0.6, side: DoubleSide });
   const dark = std({ color: FRAME, roughness: 0.45, metalness: 0.55, side: DoubleSide });
   const steel = std({ color: '#b9bec2', roughness: 0.32, metalness: 0.85 });
-  const doorsM: Matrix4[] = [], frames: Matrix4[] = [];
+  const doorsM: Matrix4[] = [], frames: Matrix4[] = [], signs: Matrix4[] = [];
   for (const tri of L.core) {
     add(new Mesh(geo(strip(tri, fy, cy, true)), cladding));
     add(new Mesh(geo(strip(grow(tri, 0.02), fy, fy + 0.1, true)), dark));
@@ -220,6 +394,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     let nx = -tz, nz = tx;
     if ((a.x - c.x) * nx + (a.z - c.z) * nz < 0) { nx = -nx; nz = -nz; }
     const yaw = Math.atan2(nx, nz);
+    signs.push(at((a.x + b.x) / 2 + nx * 0.045, fy + 2.3, (a.z + b.z) / 2 + nz * 0.045, yaw));
     for (const k of [-1.5, 1.5]) {
       const x = (a.x + b.x) / 2 + tx * k + nx * 0.03, z = (a.z + b.z) / 2 + tz * k + nz * 0.03;
       frames.push(at(x, fy + 1.18, z, yaw));
@@ -229,6 +404,13 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   if (frames.length) {
     inst(new BoxGeometry(1.36, 2.36, 0.04), dark, frames);
     inst(new BoxGeometry(0.56, 2.22, 0.04), steel, doorsM);
+    // neutral wayfinding placeholder: the level number only, no marks
+    const signTex = planTex(owned, 512, 128, (g) => {
+      g.fillStyle = '#1f252c'; g.fillRect(0, 0, 512, 128);
+      g.fillStyle = '#eef1f5'; g.font = '500 56px system-ui, Helvetica, Arial, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`LEVEL ${L.level}`, 256, 66);
+    });
+    inst(new PlaneGeometry(0.62, 0.155), std({ map: signTex, roughness: 0.35 }), signs);
   }
 
   // ---- curtain wall: view surface beyond the columns, a faint pane and frames on the glass line ----
@@ -308,12 +490,25 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     plate(rim, [], lib.floorY(hi + 1), true, basic({ color: new Color('#e8f1ff').multiplyScalar(1.3), side: DoubleSide }));
   }
 
+  // ---- ceiling services: sprinkler heads, supply diffusers, galvanised cable trays (one draw each) ----
+  {
+    const sprink: Matrix4[] = [], diff: Matrix4[] = [];
+    for (const p of L.lights) {
+      if (L.col.free(p.x + 1.4, p.z + 1.4, 0.4)) sprink.push(at(p.x + 1.4, cy - 0.035, p.z + 1.4));
+      if (L.col.free(p.x + 1.4, p.z, 0.5)) diff.push(at(p.x + 1.4, cy - 0.006, p.z));
+    }
+    inst(new CylinderGeometry(0.03, 0.03, 0.07, 10), std({ color: '#f4f4f2', roughness: 0.4 }), sprink);
+    inst(new BoxGeometry(0.6, 0.012, 0.6), std({ color: '#f4f4f2', roughness: 0.6 }), diff);
+    inst(new BoxGeometry(3.2, 0.03, 0.2), std({ color: '#c3c9cf', roughness: 0.35, metalness: 0.75 }), L.deskClusters.map((b) => at(b.cx, cy - 0.3, b.cz)));
+  }
+
   // ---- meeting rooms: glass partitions, hinged doors, timber floor, table and chairs ----
   const partMat = basic({ color: '#bcd0dc', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide });
   const wood = canvasTex(owned, 256, woodDraw, 1);
-  const woodM = std({ map: wood, roughness: 0.45 });
+  const woodN = normalFrom(owned, 256, woodBump, 1, 2);
+  const woodM = std({ map: wood, normalMap: woodN, roughness: 0.42 });
   const floorWood = canvasTex(owned, 256, woodDraw, 1 / 1.4);
-  const roomFloor = std({ map: floorWood, roughness: 0.5 });
+  const roomFloor = std({ map: floorWood, normalMap: woodN, roughness: 0.5 });
   const metal = std({ color: '#3a3f46', roughness: 0.35, metalness: 0.75 });
   const doorPivots: Group[] = [];
   for (const r of L.rooms) {
@@ -355,7 +550,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   }
 
   // ---- work floor: bench pods of four desks, task chairs, screens ----
-  const deskTop = std({ color: '#d9c3a1', map: wood, roughness: 0.45 });
+  const deskTop = std({ color: '#d9c3a1', map: wood, normalMap: woodN, roughness: 0.38 });
   const whiteMetal = std({ color: '#d7d8d6', roughness: 0.4, metalness: 0.4 });
   const chairMat = std({ color: '#2f3740', roughness: 0.75 });
   const screenTex = canvasTex(owned, 256, screenDraw, 1);
@@ -371,7 +566,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
       const x = b.cx + dx;
       tops.push(at(x, fy + 0.74, b.cz + side * 0.4));
       legs.push(at(x, fy, b.cz + side * 0.4));
-      screens.push(at(x + (rnd() - 0.5) * 0.12, fy + 1.07, b.cz + side * 0.15, turn + Math.PI));
+      screens.push(at(x + (rnd() - 0.5) * 0.12, fy + 1.07, b.cz + side * 0.15, turn));
       stands.push(at(x, fy + 0.755, b.cz + side * 0.13));
       keys.push(at(x + (rnd() - 0.5) * 0.1, fy + 0.765, b.cz + side * 0.55));
       chairs.push(at(x + (rnd() - 0.5) * 0.2, fy, b.cz + side * (0.98 + rnd() * 0.18), turn + (rnd() - 0.5) * 0.7));
@@ -389,7 +584,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   inst(rbox(0.62, 0.37, 0.025), screenBack, screens);
   inst(new PlaneGeometry(0.59, 0.34).translate(0, 0, 0.0135), screenMat, screens);
   inst(merge([box(0.05, 0.22, 0.04, 0, 0.11, 0), box(0.24, 0.015, 0.16, 0, 0.008, 0)]), screenBack, stands);
-  inst(new BoxGeometry(0.42, 0.02, 0.15), screenBack, keys);
+  inst(new BoxGeometry(0.42, 0.018, 0.15), std({ color: '#c9ccd0', roughness: 0.5 }), keys);
   // task chair: rounded seat and back, gas stem, five-foot base and arms; the back is on the +z side
   const base = [0, 1, 2, 3, 4].map((i) => ({ g: new BoxGeometry(0.3, 0.03, 0.045).translate(0.15, 0, 0), m: new Matrix4().makeRotationY((i * Math.PI * 2) / 5).setPosition(0, 0.06, 0) }));
   const chairBack = { g: new CylinderGeometry(0.34, 0.34, 0.52, 10, 1, true, -0.66, 1.32), m: new Matrix4().makeTranslation(0, 0.82, -0.1) };
@@ -413,9 +608,9 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   }
   // plants: a tapered pot and a crown of separate leaf blades
   const leafRnd = seeded(41);
-  const blades = Array.from({ length: 110 }, () => {
+  const blades = Array.from({ length: 190 }, () => {
     const a = leafRnd() * Math.PI * 2, h = leafRnd(), r = 0.06 + leafRnd() * 0.24 * (1 - h * 0.5);
-    const g = new PlaneGeometry(0.09, 0.22);
+    const g = new PlaneGeometry(0.075, 0.24);
     const m = new Matrix4().compose(new Vector3(Math.cos(a) * r, 0.62 + h * 0.75, Math.sin(a) * r), new Quaternion().setFromEuler(new Euler(-0.5 - leafRnd() * 0.9, -a + Math.PI / 2, (leafRnd() - 0.5) * 1.2, 'YXZ')), s1);
     return { g, m };
   });
@@ -428,15 +623,6 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     add(new Mesh(geo(rbox(c.hx * 2 + 0.08, 0.05, c.hz * 2 + 0.08)), std({ color: '#e9e7e2', roughness: 0.25 }))).position.set(c.cx, fy + 1.07, c.cz);
   }
 
-  // contact shadows under furniture and columns: one instanced draw of soft radial planes
-  const shadowTex = canvasTex(owned, 128, contactDraw, 1, false);
-  const shadowMat = new MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, color: '#000000', opacity: 0.8 });
-  owned.mats.push(shadowMat);
-  const footprints: Box[] = [...L.deskClusters, ...L.sofas, ...L.planters, ...(L.counter ? [L.counter] : [])];
-  const flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
-  inst(new PlaneGeometry(1, 1), shadowMat, footprints.map((b) => m4.clone().compose(new Vector3(b.cx, fy + 0.014, b.cz), flat, new Vector3(b.hx * 2 * 1.42, b.hz * 2 * 1.42, 1))));
-  inst(new PlaneGeometry(0.75, 0.75), shadowMat, chairs.map((mm) => { const p = new Vector3().setFromMatrixPosition(mm); return m4.clone().compose(p.setY(fy + 0.018), flat, s1); }));
-  void q;
 
   // warm light: a few point lights under the ceiling (no shadows)
   const lights: PointLight[] = [];
@@ -448,7 +634,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     group.add(pl2);
     lights.push(pl2);
   }
-  return { group, owned, lights, ceilingMat: lightMat, doorPivots, glassMat, glassSet(e, c) { glassMat.uniforms.uEnv.value = e; glassMat.uniforms.uCenter.value.copy(c); } };
+  return { group, owned, lights, ceilingMat: lightMat, tod: todMats, doorPivots, glassMat, glassSet(e, c) { glassMat.uniforms.uEnv.value = e; glassMat.uniforms.uCenter.value.copy(c); } };
 }
 
 function centroid(p: Pt[]): Pt {
