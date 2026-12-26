@@ -2,11 +2,17 @@ import {
   CanvasTexture, Group, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry,
   RepeatWrapping, SRGBColorSpace,
 } from 'three';
-import { AREAS, DROPOFF, FOOTPRINTS, PLOT, RAMP, ROADS, isSurfaced } from './site/network';
+import { AREAS, DROPOFF, FOOTPRINTS, NODES, PLOT, RAMP, ROADS, isSurfaced, offsetPolyline } from './site/network';
 import { fx } from './fx';
 
 /** `?fx=ground`: near-field soil grain, gravel speckle and grass tone, under about 85 m (GR1). */
 const FX_GROUND = fx('ground');
+/**
+ * `?fx=wear`: road and paving wear. Ground side: sand drifting along kerbs, oil and dirt round junctions,
+ * paving joints on the tower forecourt, and macro soil variation in the shader. Every addition is gated,
+ * so `?fx=-wear` returns the previous ground pixel for pixel.
+ */
+const FX_WEAR = fx('wear');
 
 /**
  * Real site geometry flag: set via ?site=legacy URL param to use the old procedural grid.
@@ -124,6 +130,27 @@ function paintRealMap(c: CanvasRenderingContext2D, size: number, cx: number, cz:
     if (!r.construction) continue;
     line(r.pts); c.strokeStyle = '#a7967a'; c.lineWidth = S(r.width + 8); c.stroke();
   }
+  if (FX_WEAR && layer !== 'far') {
+    // wind-blown sand banked against each kerb: a soft pale band on the verge outside the walk
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    for (const r of ROADS) {
+      if (!isSurfaced(r) || r.construction) continue;
+      const hw = r.width / 2 + r.sidewalk + 0.6;
+      for (const side of [1, -1]) {
+        const p = offsetPolyline(r.pts, side * hw);
+        line(p); c.strokeStyle = 'rgba(204,182,136,0.14)'; c.lineWidth = S(3.4); c.stroke();
+        line(p); c.strokeStyle = 'rgba(218,196,150,0.12)'; c.lineWidth = S(1.2); c.stroke();
+      }
+    }
+    // oil and dirt where the arms meet: a soft dark stain on the verge round each junction
+    for (const n of NODES) {
+      if (n.radius <= 0) continue;
+      const R0 = n.radius * 2.6;
+      const g = c.createRadialGradient(X(n.x), Y(n.z), 0, X(n.x), Y(n.z), S(R0));
+      g.addColorStop(0, 'rgba(34,32,28,0.22)'); g.addColorStop(0.5, 'rgba(34,32,28,0.09)'); g.addColorStop(1, 'rgba(34,32,28,0)');
+      c.fillStyle = g; c.fillRect(X(n.x - R0), Y(n.z - R0), S(2 * R0), S(2 * R0));
+    }
+  }
   // Under-road base, so mipmapped far layers read the road even where the 3D mesh is sub-pixel
   for (const r of ROADS) {
     if (!isSurfaced(r)) continue;
@@ -160,6 +187,22 @@ function paintRealMap(c: CanvasRenderingContext2D, size: number, cx: number, cz:
         c.fillStyle = PR() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(70,64,52,0.05)';
         c.fillRect(X(x), Y(z), S(step), S(step));
       }
+    }
+    if (FX_WEAR && layer !== 'far') {
+      // forecourt paving: joints on a 1.2 m grid (near) or 2.4 m (mid), with slab-to-slab tone and a few oil stains
+      const js = layer === 'near' ? 1.2 : 2.4, WR = rng(91);
+      c.strokeStyle = 'rgba(78,72,60,0.2)'; c.lineWidth = Math.max(1, S(0.05));
+      c.beginPath();
+      for (let x = -P.westR; x < P.eastX; x += js) { c.moveTo(X(x), Y(P.northZ)); c.lineTo(X(x), Y(P.southZ)); }
+      for (let z = P.northZ; z < P.southZ; z += js) { c.moveTo(X(-P.westR), Y(z)); c.lineTo(X(P.eastX), Y(z)); }
+      c.stroke();
+      for (let x = -P.westR; x < P.eastX; x += js) for (let z = P.northZ; z < P.southZ; z += js) {
+        const v = WR();
+        if (v < 0.4) { c.fillStyle = v < 0.2 ? 'rgba(60,54,44,0.06)' : 'rgba(255,255,255,0.05)'; c.fillRect(X(x), Y(z), S(js), S(js)); }
+      }
+      const og = c.createRadialGradient(X(33), Y(0), 0, X(33), Y(0), S(13));
+      og.addColorStop(0, 'rgba(48,44,38,0.16)'); og.addColorStop(1, 'rgba(48,44,38,0)');
+      c.fillStyle = og; c.fillRect(X(20), Y(-13), S(26), S(26));
     }
     // planted crescent hugging the curved west boundary
     c.beginPath(); c.arc(X(0), Y(0), S(P.westR - 4), Math.PI * 0.5, Math.PI * 1.5); c.arc(X(0), Y(0), S(P.westR - 16), Math.PI * 1.5, Math.PI * 0.5, true); c.closePath();
@@ -468,6 +511,27 @@ const GROUND_DETAIL = `{
 }`;
 
 /**
+ * Macro soil variation: sand and dry-scrub patches on a ~90 m scale, darker compacted tracks as thin
+ * meandering bands. Only low-frequency octaves are used, and the 27 m octave fades with its pixel footprint,
+ * so nothing shimmers at range. Multiplies the colour, so it reads the same on all three ground layers.
+ */
+const GROUND_MACRO = `{
+  vec2 wm = vWorldPos.xz;
+  float fwm = length(fwidth(wm));
+  float nA = cloudNoise(wm * 0.011 + 2.4);
+  float nB = cloudNoise(wm * 0.037 + 3.3);
+  float nM = mix(nA, nA * 0.6 + nB * 0.4, 1.0 - smoothstep(1.5, 4.0, fwm));
+  float sand = smoothstep(0.5, 0.72, nM);
+  float scrub = smoothstep(0.42, 0.2, nM);
+  float trk = cloudNoise(wm * 0.007 + 9.1);
+  float track = smoothstep(0.04, 0.0, abs(trk - 0.5)) * (1.0 - smoothstep(0.8, 2.5, fwm));
+  diffuseColor.rgb *= 0.9 + 0.2 * nM;
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.12, 1.06, 0.88), sand);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.92, 0.78), scrub * 0.85);
+  diffuseColor.rgb *= 1.0 - 0.2 * track;
+}`;
+
+/**
  * M2: Inject cloud shadow shader code into MeshStandardMaterial.
  * Uses fbm noise to create slowly moving shadow patches.
  * Only active during day (strength fades to 0 at night).
@@ -486,6 +550,7 @@ function addCloudShadowShader(mat: MeshStandardMaterial) {
   float near = 1.0 - smoothstep(0.2, 2.5, fw);
   diffuseColor.rgb *= mix(1.0, 0.72 + 0.56 * detail, near);
   ${FX_GROUND ? GROUND_DETAIL : ''}
+  ${FX_WEAR ? GROUND_MACRO : ''}
 }`);
   };
 }

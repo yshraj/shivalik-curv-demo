@@ -6,6 +6,99 @@ import {
   type Road, type Vec2,
 } from './site/network';
 import { injectCloudShadow } from './ground';
+import { fx } from './fx';
+
+/**
+ * `?fx=wear`: road surface wear, world space and procedural. Off, the shaders and vertex colours are
+ * exactly the previous build (the V6 tyre tracks stay on either way).
+ */
+const FX_WEAR = fx('wear');
+
+/** Hash/noise helpers and the wear state shared from colour to roughness. Octaves drop to one on mobile. */
+const WEAR_HEAD = (mobile: boolean) => `
+float wEdge(vec2 p){
+  vec2 i = floor(p), f = p - i;
+  float d1 = 9.0, d2 = 9.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = vec2(rh(i + g), rh(i + g + vec2(17.3, 4.1)));
+    vec2 r = g + o - f;
+    float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+  }
+  return sqrt(d2) - sqrt(d1);
+}
+float wH(vec2 p){ return ${mobile ? 'rn(p * 11.0)' : 'rn(p * 11.0) * 0.6 + rn(p * 29.0) * 0.4'}; }
+float wRough = 0.0;
+`;
+
+/** Lane centres, shoulders, sanded patches, hairline cracks and dust on the carriageway. */
+const WEAR_COLOR = (cracks: boolean) => `
+{
+  vec2 w = vRW.xz;
+  float fwr = length(fwidth(w));
+  float uu = vRUv.x;
+  float edgeD = min(uu, 1.0 - uu);
+  bool inside = uu > 0.001 && uu < 0.999;
+  // lane centres a touch lighter and rougher than the polished tracks either side of them
+  float lane = inside ? smoothstep(0.1, 0.0, abs(fract(uu * 2.0) - 0.5)) : 0.0;
+  // shoulders: lighter, rougher and dusty at the kerb
+  float shoulder = 1.0 - smoothstep(0.0, 0.1, edgeD);
+  // patched and resurfaced rectangles on a 7 m grid, about one cell in five
+  vec2 pc = floor(w / 7.0);
+  float patchM = 0.0;
+  if (rh(pc * 1.37 + vec2(5.1)) < 0.22) {
+    vec2 q = w - pc * 7.0;
+    vec2 sz = vec2(1.6 + 2.4 * rh(pc + 3.3), 1.2 + 2.0 * rh(pc + 7.7));
+    vec2 o = vec2(0.6 + 2.6 * rh(pc + 1.1), 0.8 + 2.6 * rh(pc + 9.9));
+    vec2 dd = abs(q - o - sz * 0.5) - sz * 0.5;
+    patchM = 1.0 - smoothstep(0.0, 0.03 + 0.5 * fwr, max(dd.x, dd.y));
+  }
+  float crack = 0.0;
+  ${cracks ? `
+  // hairline cracks: Voronoi cell edges on a wobbly 9 m lattice, only inside a few worn zones
+  vec2 pw = w / 9.0 + 0.09 * vec2(rn(w * 0.7), rn(w * 0.7 + 7.0));
+  float em = wEdge(pw) * 9.0;
+  crack = (1.0 - smoothstep(0.01, 0.018 + 0.5 * fwr, em)) * (1.0 - smoothstep(0.03, 0.1, fwr)) * step(0.6, rn(w * 0.2 + 3.0));
+  ` : ''}
+  float dust = shoulder * smoothstep(0.35, 0.6, rn(w * 0.4 + 3.0));
+  float ag = rn(w * 2.5) * 0.5 + rh(floor(w * 18.0)) * 0.5;
+  diffuseColor.rgb *= (1.0 + 0.07 * lane) * (1.0 - 0.17 * patchM) * (1.0 - 0.3 * crack) * (0.94 + 0.1 * ag);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.17, 0.11), 0.5 * dust);
+  wRough = 0.08 * lane + 0.12 * shoulder + 0.15 * patchM + 0.12 * crack + 0.04 * dust;
+}`;
+
+/** Aggregate micro-normal from world-space noise, faded out by pixel footprint so it never shimmers. */
+const WEAR_NORMAL = `
+{
+  vec2 w = vRW.xz;
+  float fwn = length(fwidth(w));
+  float nf = 1.0 - smoothstep(0.06, 0.3, fwn);
+  if (nf > 0.001) {
+    float e = 0.012;
+    float h0 = wH(w), hx = wH(w + vec2(e, 0.0)), hz = wH(w + vec2(0.0, e));
+    vec2 g = vec2(hx - h0, hz - h0) / e;
+    vec3 nW = normalize(vec3(-g.x * 0.006 * nf, 1.0, -g.y * 0.006 * nf));
+    normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+  }
+}`;
+
+/** Paint on the markings: faded where it is worn, chipped down to asphalt in clusters. */
+const MARK_HEAD = `
+varying vec3 vRW;
+float mh(vec2 p){ p = fract(p * vec2(443.1, 271.9)); p += dot(p, p + 31.7); return fract(p.x * p.y); }
+float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mh(i), mh(i + vec2(1.0, 0.0)), f.x), mix(mh(i + vec2(0.0, 1.0)), mh(i + vec2(1.0, 1.0)), f.x), f.y); }
+`;
+const MARK_COLOR = `
+{
+  vec2 w = vRW.xz;
+  float fwm = length(fwidth(w));
+  float worn = mn(w * 0.6);
+  float chip = step(0.965, mh(floor(w * 5.0))) * smoothstep(0.42, 0.6, worn) * (1.0 - smoothstep(0.15, 0.4, fwm));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.035, 0.038), chip);
+  diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.45, 0.8, mn(w * 0.9));
+}`;
 
 /**
  * 3D road surfaces built from the validated OSM network (site/network.ts).
@@ -218,10 +311,27 @@ export function buildRoads(mobile: boolean): Roads {
     pads++;
   }
 
+  if (FX_WEAR) {
+    // oil and dirt round each junction, baked into the asphalt vertex colours (no shader cost)
+    const J = NODES.filter((n) => n.radius > 0).map((n) => ({ x: n.x, z: n.z, R: n.radius * 2.6 }));
+    const pp = asphalt.pos, cc = asphalt.col;
+    for (let i = 0; i < pp.length; i += 3) {
+      let d = 0;
+      for (const j of J) {
+        const dx = pp[i] - j.x, dz = pp[i + 2] - j.z;
+        if (dx > j.R || dx < -j.R || dz > j.R || dz < -j.R) continue;
+        const t = 1 - Math.hypot(dx, dz) / j.R;
+        if (t > 0) d = Math.max(d, t * t);
+      }
+      if (d > 0) { const k = 1 - 0.22 * d; cc[i] *= k; cc[i + 1] *= k; cc[i + 2] *= k; }
+    }
+  }
+
   const group = new Group();
   group.name = 'Roads_OSM';
   const geos = [toGeo(asphalt), toGeo(walks), toGeo(marks), toGeo(paths)];
   const uWear = { value: 1 };
+  const wearCracks = FX_WEAR && !mobile;
   const roadMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   roadMat.onBeforeCompile = (sh) => {
     injectCloudShadow(sh);
@@ -234,7 +344,7 @@ export function buildRoads(mobile: boolean): Roads {
 varying vec2 vRUv; varying vec3 vRW; uniform float uWear;
 float rh(vec2 p){ p = fract(p*vec2(127.31,311.77)); p += dot(p,p+19.19); return fract(p.x*p.y); }
 float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-  return mix(mix(rh(i),rh(i+vec2(1,0)),f.x), mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x), f.y); }`)
+  return mix(mix(rh(i),rh(i+vec2(1,0)),f.x), mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x), f.y); }${FX_WEAR ? WEAR_HEAD(mobile) : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec2 w = vRW.xz;
@@ -252,9 +362,10 @@ float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   }
   f -= 0.05 * track * uWear;
   diffuseColor.rgb *= f;
-}`)
+}${FX_WEAR ? WEAR_COLOR(wearCracks) : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor - 0.12 * smoothstep(0.55, 0.62, rn(vRW.xz * 0.035)), 0.55, 1.0);`);
+roughnessFactor = clamp(roughnessFactor - 0.12 * smoothstep(0.55, 0.62, rn(vRW.xz * 0.035)) + ${FX_WEAR ? 'wRough' : '0.0'}, 0.55, 1.0);`);
+    if (FX_WEAR) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${WEAR_NORMAL}`);
   };
   const walkMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   walkMat.onBeforeCompile = (sh) => {
@@ -279,6 +390,17 @@ float wh(vec2 p){ p = fract(p*vec2(233.3,851.7)); p += dot(p,p+23.4); return fra
 }`);
   };
   const markMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  if (FX_WEAR) {
+    markMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRW = (modelMatrix * vec4(position,1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>${MARK_HEAD}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>${MARK_COLOR}`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = min(1.0, roughnessFactor + 0.2 * mn(vRW.xz * 0.6));');
+    };
+  }
   const pathMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const mats = [roadMat, walkMat, markMat, pathMat];
   geos.forEach((g, i) => {
