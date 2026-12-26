@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import {
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial,
-  Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Sphere, Vector2, Vector3,
+  Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Sphere, Texture, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -20,6 +20,8 @@ import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
 import { buildSkyline, type Skyline } from './skyline';
 import type { Context } from './context';
+import { fx } from './fx';
+import { CityProbe } from './probe';
 
 
 mark('main-eval');
@@ -114,7 +116,9 @@ scene.add(skyline.group);
 
 const sun = new DirectionalLight(0xffffff, 3);
 sun.castShadow = true;
-sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
+// S1: the shadow map is static and redrawn only on a time-of-day change, so desktop can afford 4096
+const shadowSize = fx('shadow') && !q.mobile ? Math.max(4096, q.shadowMap) : q.shadowMap;
+sun.shadow.mapSize.set(shadowSize, shadowSize);
 const E = q.shadowExtent;
 Object.assign(sun.shadow.camera, { left: -E, right: E, top: E, bottom: -E, near: 10, far: 1400 });
 sun.shadow.bias = -0.00022;
@@ -148,6 +152,21 @@ function rebuildEnv() {
   scene.environment = next.texture;
   envRT?.dispose();
   envRT = next;
+}
+
+// G0 + G3: the glass reflects the sky map, then cross-fades to a captured city once the time of day settles
+const probe = fx('probe') && !q.mobile ? new CityProbe(renderer, pmrem, q.envSize, new Vector3(TOWER.cx, 45, TOWER.cz)) : null;
+let cityMap: Texture | null = null, cityFor = -1, cityMix = 0;
+function updateReflection(dt: number) {
+  if (!tower || !envRT || !fx('probe')) return;
+  if (probe && ctx && !todMoving && !envDirty && cityFor !== todCur && !renderer.shadowMap.needsUpdate) {
+    cityMap = probe.capture(scene, tower.group, sky.mesh);
+    cityFor = todCur;
+  }
+  const want = cityMap && cityFor === todCur && !todMoving ? 1 : 0;
+  // reduced motion and captures switch at once
+  cityMix = reduce || capture ? want : Math.min(1, Math.max(0, cityMix + (want ? dt : -dt) / 0.5));
+  tower.setReflection(envRT.texture, cityMap, cityMix, st.envInt * st.glassEnv);
 }
 
 // ---------- post ----------
@@ -400,6 +419,7 @@ async function run() {
       P('architecture', 1);
       if (t.group.parent !== scene) scene.add(t.group);
       t.setNight(st.glow, st.washInt, st.facadeWash);
+      if (envRT && fx('probe')) t.setReflection(envRT.texture, null, 0, st.envInt * st.glassEnv); // before compile
       diag.ready = true; diag.phase = 'subject';
       mark('tower-in-scene');
       await compileFor(t.group);
@@ -543,6 +563,7 @@ function tick(now: number) {
   // M2: Update cloud shadows with time-of-day strength and wind time
   ctx?.setCloudShadow(st.cloudShadow, reduce ? 0 : clock);
 
+  updateReflection(dt); // before the counters reset, so a probe capture is not counted as frame cost
   renderer.info.reset(); // composer runs several passes; count them all, not just the last
   composer.render();
 

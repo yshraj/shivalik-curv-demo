@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import { fx } from './fx';
 
 export interface TodState {
   sunAz: number; sunEl: number; sunColor: Color; sunInt: number;
@@ -13,6 +14,8 @@ export interface TodState {
   cloudShadow: number;
   /** H7: Traffic density factor (0-1). 1.0 at day, 0.3 at night. */
   trafficDensity: number;
+  /** V6 G0: multiplier on the tower glass environment reflection. */
+  glassEnv: number;
 }
 
 type Spec = {
@@ -28,6 +31,7 @@ type Spec = {
   cloudShadow: number;
   /** H7: Traffic density (0-1). */
   trafficDensity: number;
+  glassEnv: number;
 };
 
 /**
@@ -56,7 +60,7 @@ const SPECS: Spec[] = [
     zenith: '#2468bd', horizon: '#b6cde8', cloudLit: '#ffffff', cloudShade: '#aab8c9',
     cover: 0.44, stars: 0, glow: 0, lamp: 0, envInt: 1.0, disc: 1, night: 0,
     bloom: 0.1, aoInt: 1.0, facadeWash: '#ffe9c8', washInt: 0,
-    cirrus: 0.55, cloudShadow: 0.22, trafficDensity: 1.0,  // H4, M2, H7: busy daytime
+    cirrus: 0.55, cloudShadow: 0.22, trafficDensity: 1.0, glassEnv: 1.55,  // H4, M2, H7: busy daytime
   },
   {
     sunAz: 276, sunEl: 6.5, sunColor: '#ffb066', sunInt: 5.4,
@@ -66,7 +70,7 @@ const SPECS: Spec[] = [
     zenith: '#4c7ab6', horizon: '#f7d3a6', cloudLit: '#ffd4a4', cloudShade: '#8d8098',
     cover: 0.5, stars: 0, glow: 0.12, lamp: 0.25, envInt: 0.95, disc: 1, night: 0.25,
     bloom: 0.22, aoInt: 0.9, facadeWash: '#ffe2bb', washInt: 0.1,
-    cirrus: 0.65, cloudShadow: 0.18, trafficDensity: 0.85,  // H4, M2, H7: golden hour still busy
+    cirrus: 0.65, cloudShadow: 0.18, trafficDensity: 0.85, glassEnv: 2.0,  // H4, M2, H7: golden hour still busy
   },
   {
     sunAz: 291, sunEl: 1.2, sunColor: '#d08a50', sunInt: 0.7,
@@ -77,7 +81,7 @@ const SPECS: Spec[] = [
     zenith: '#1c3270', horizon: '#b48f86', cloudLit: '#a99aae', cloudShade: '#3a4268',
     cover: 0.42, stars: 0.25, glow: 0.78, lamp: 0.85, envInt: 0.85, disc: 0.0, night: 0.7,
     bloom: 0.34, aoInt: 0.7, facadeWash: '#ffe0b8', washInt: 0.32,
-    cirrus: 0.45, cloudShadow: 0.06, trafficDensity: 0.55,  // H4, M2, H7: blue hour winding down
+    cirrus: 0.45, cloudShadow: 0.06, trafficDensity: 0.55, glassEnv: 1.35,  // H4, M2, H7: blue hour winding down
   },
   {
     sunAz: 104, sunEl: 34, sunColor: '#8aa0e0', sunInt: 0.2,
@@ -87,9 +91,18 @@ const SPECS: Spec[] = [
     zenith: '#070c22', horizon: '#3a3a4e', cloudLit: '#4a4c66', cloudShade: '#141a30',
     cover: 0.4, stars: 0.35, glow: 1, lamp: 1, envInt: 0.75, disc: 0.0, night: 1,
     bloom: 0.38, aoInt: 0.55, facadeWash: '#ffe0b8', washInt: 0.5,
-    cirrus: 0.35, cloudShadow: 0.0, trafficDensity: 0.3,  // H4, M2, H7: sparse night traffic
+    cirrus: 0.35, cloudShadow: 0.0, trafficDensity: 0.3, glassEnv: 1.0,  // H4, M2, H7: sparse night traffic
   },
 ];
+
+// V6 look changes, each behind its own switch so `?fx=none` restores the V5 keyframes exactly.
+// L1: a south-south-east day sun rakes the curved west face the hero stop looks at.
+if (fx('sun')) SPECS[0].sunAz = 160;
+// L3: a neutral warm-white wash keeps the frame reading white at blue hour and night.
+if (fx('frame')) {
+  Object.assign(SPECS[2], { facadeWash: '#fff1e2', washInt: 0.55 });
+  Object.assign(SPECS[3], { facadeWash: '#fff1e2', washInt: 0.72 });
+}
 
 export const TOD_COUNT = SPECS.length;
 
@@ -105,7 +118,7 @@ export const TM_GAIN: Record<string, { day: number; night: number }> = {
   neutral: { day: 1.3, night: 1.4 },
 };
 
-const NUM: (keyof Spec)[] = ['sunAz', 'sunEl', 'sunInt', 'hemiInt', 'fogDensity', 'exposure', 'cover', 'stars', 'glow', 'lamp', 'envInt', 'disc', 'night', 'bloom', 'aoInt', 'washInt', 'cirrus', 'cloudShadow', 'trafficDensity'];
+const NUM: (keyof Spec)[] = ['sunAz', 'sunEl', 'sunInt', 'hemiInt', 'fogDensity', 'exposure', 'cover', 'stars', 'glow', 'lamp', 'envInt', 'disc', 'night', 'bloom', 'aoInt', 'washInt', 'cirrus', 'cloudShadow', 'trafficDensity', 'glassEnv'];
 const COL: (keyof Spec)[] = ['sunColor', 'hemiSky', 'hemiGround', 'fog', 'zenith', 'horizon', 'cloudLit', 'cloudShade', 'facadeWash'];
 
 const parsed = SPECS.map((s) => {

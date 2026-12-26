@@ -1,4 +1,5 @@
 import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { fx } from './fx';
 
 const vert = /* glsl */ `
 varying vec3 vDir;
@@ -58,7 +59,14 @@ void main(){
   col = mix(col, uHaze, smoothstep(0.0,-0.06,h));
   float sd = max(dot(d,uSunDir),0.);
   float below = smoothstep(-0.02,0.04,h);
+#ifdef SOFT_HALO
+  // L2: near the horizon the V5 disc and halo clipped into a white block once bloom spread them.
+  float low = 1.0 - smoothstep(0.08, 0.45, uSunDir.y);
+  col += uSunColor * (pow(sd,6.)*mix(0.22,0.17,low) + pow(sd,64.)*mix(0.35,0.17,low) + pow(sd,900.)*mix(2.0,0.35,low)
+    + smoothstep(0.99985,0.99995,sd)*uDisc*mix(12.,3.0,low)) * below;
+#else
   col += uSunColor * (pow(sd,6.)*0.22 + pow(sd,64.)*0.35 + pow(sd,900.)*2.0 + smoothstep(0.99985,0.99995,sd)*uDisc*12.) * below;
+#endif
 
   if(h > 0.0){
     // --- H4: Two-layer cirrus clouds (high altitude, thin wisps) ---
@@ -124,7 +132,7 @@ export class Sky {
     this.material = new ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
-      defines: { OCT: octaves },
+      defines: fx('halo') ? { OCT: octaves, SOFT_HALO: '' } : { OCT: octaves },
       side: BackSide,
       depthWrite: false,
       depthTest: false,

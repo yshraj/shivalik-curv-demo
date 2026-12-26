@@ -1,10 +1,12 @@
 import {
-  Color, Group, Material, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D,
+  Color, Group, Material, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, ShaderChunk, Texture,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { TOWER } from './config';
 import { mark } from './perf';
+import { fx } from './fx';
+import { slabY, TOWER_PARAMS } from './towerParams';
 
 export interface Tower {
   group: Group;
@@ -12,6 +14,8 @@ export interface Tower {
   /** 0.15 at rest, up to 0.45 during the scroll reveal. Brightens rooms; the glass never becomes transparent. */
   setInteriorMix(v: number): void;
   setNight(glow: number, wash: number, washColor: Color): void;
+  /** Sky and city reflection maps for the glass, and how far to blend towards the city one (0..1). */
+  setReflection(sky: Texture, city: Texture | null, mix: number, intensity: number): void;
 }
 
 const GLB_URL = `${import.meta.env.BASE_URL}models/curv.glb`;
@@ -110,6 +114,8 @@ function build(root: Group): Tower {
     uInteriorMix: { value: 0.15 },
     uWash: { value: 0 },
     uWashCol: { value: new Color('#ffe7c6') },
+    uProbe: { value: null as Texture | null },
+    uProbeMix: { value: 0 },
   };
   const F2F = TOWER.floorToFloor.toFixed(3);
   const CX = TOWER.cx.toFixed(2), CZ = TOWER.cz.toFixed(2);
@@ -128,7 +134,7 @@ function build(root: Group): Tower {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform float uWash; uniform vec3 uWashCol; uniform float uGlow;${COMMON}`)
       // Painted concrete at night is not white: it is a mid-grey lit by a few lamps.
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.52 * uGlow;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.3' : '0.52'} * uGlow;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   // Podium and landscape uplighting: bright at the base, almost gone by the crown,
@@ -155,8 +161,14 @@ function build(root: Group): Tower {
     ior: 1.8, specularIntensity: 1, specularColor: new Color('#c4d6ea'),
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   });
+  const panes = fx('panes'), blinds = fx('blinds'), lobby = fx('lobby'), probe = fx('probe');
+  const GROUND = TOWER_PARAMS.groundHeight.toFixed(3);
   glass.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = u.uGlow;
+    if (probe) {
+      sh.uniforms.uProbe = u.uProbe;
+      sh.uniforms.uProbeMix = u.uProbeMix;
+    }
     sh.uniforms.uInteriorMix = u.uInteriorMix;
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
@@ -180,10 +192,35 @@ float cvLu = fract(cvRoomU) * 4.35;                // metres along the room
 // ESTIMATED sizes; tuned against the INI renders.
 float cvSpan = 1.0 - smoothstep(0.78, 0.82, cvLv) * (1.0 - smoothstep(${F2F} - 0.47, ${F2F} - 0.43, cvLv));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.13), cvSpan);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.058), cvLines * 0.85);`)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.058), cvLines * 0.85);
+// one id per glass pane: mullion bay across, floor up
+float cvPane = floor((cvArc - 0.725) / 1.45);
+float cvBlind = 0.0;${panes ? `
+diffuseColor.rgb *= 1.0 + (h21(vec2(cvPane, cvFl + 17.0)) - 0.5) * 0.16 * (1.0 - cvLines);` : ''}${blinds ? `
+{
+  // G4: blinds drawn to different heights, per room, on roughly a third of the rooms
+  float br = h21(vec2(cvBay + 11.0, cvFl + 23.0));
+  float drop = step(0.66, br) * (0.25 + 0.55 * h21(vec2(cvFl + 1.0, cvBay + 5.0))) * (${F2F} - 1.25);
+  float head = ${F2F} - 0.45;
+  cvBlind = smoothstep(head - drop - 0.02, head - drop + 0.02, cvLv) * step(0.01, drop) * (1.0 - cvSpan) * (1.0 - cvLines);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.22, 0.24), cvBlind * 0.6);
+}` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.4, cvSpan);
-roughnessFactor = mix(roughnessFactor, 0.55, cvLines);`)
+roughnessFactor = mix(roughnessFactor, 0.55, cvLines);${panes ? `
+roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines) * (1.0 - cvSpan);` : ''}`)
+      // G2: no two panes of a real curtain wall are coplanar, so reflections break up pane by pane.
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${panes ? `
+{
+  vec3 gN = normalize(vec3(vWNor.x, 0.0, vWNor.z));
+  vec3 gT = normalize(cross(gN, vec3(0.0, 1.0, 0.0)));
+  float pu = fract((cvArc - 0.725) / 1.45) - 0.5;
+  float pv = clamp(cvLv / ${F2F}, 0.0, 1.0) - 0.5;
+  // fixed tilt of up to about 0.5 degrees, plus a slight bow across each pane
+  float tx = (h21(vec2(cvPane, cvFl + 31.0)) - 0.5) * 0.018 + pu * (h21(vec2(cvFl, cvPane + 7.0)) - 0.5) * 0.014;
+  float ty = (h21(vec2(cvPane + 13.0, cvFl)) - 0.5) * 0.018 + pv * (h21(vec2(cvPane + 29.0, cvFl)) - 0.5) * 0.014;
+  normal = normalize(normal + (viewMatrix * vec4(gT * tx + vec3(0.0, ty, 0.0), 0.0)).xyz * (1.0 - cvLines));
+}` : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   // ---- room behind the glass (interior mapping, three planes tested per pixel) ----
@@ -212,8 +249,17 @@ roughnessFactor = mix(roughnessFactor, 0.55, cvLines);`)
 
   // fixtures are bright, so the ceiling reads as a crisp light band at the top of a lit window
   float lights = on * uGlow * jit * 0.95;
+  float day = 0.0;${lobby ? `
+  // G6: the double-height ground floor is a lobby, brighter by day and fully lit after dark
+  float isLobby = 1.0 - step(${GROUND}, vWPos.y);
+  lights = mix(lights, uGlow * 1.25, isLobby);
+  lc = mix(lc, vec3(1.0, 0.8, 0.56), isLobby);
+  day = isLobby * 0.22 * (1.0 - uGlow);` : ''}
   vec3 room = tint * surf * (lights * lc + 0.035 * uGlow)            // artificial light + faint base glow
-            + tint * surf * 0.35 * uInteriorMix;                       // daylight from the far side, scroll reveal lifts it
+            + tint * surf * 0.35 * uInteriorMix                        // daylight from the far side, scroll reveal lifts it
+            + vec3(1.0, 0.9, 0.76) * surf * day;
+  // a drawn blind hides the room and glows softly when the room is lit
+  room = mix(room, vec3(0.5, 0.47, 0.42) * (lights * 0.55 * lc + 0.05 * uInteriorMix), cvBlind);
 
   // Schlick Fresnel: what is not reflected is what the room contributes
   vec3 nv3 = normalize(cameraPosition - vWPos);
@@ -221,13 +267,43 @@ roughnessFactor = mix(roughnessFactor, 0.55, cvLines);`)
   float fres = 0.08 + 0.92 * pow(1.0 - nv, 5.0);
   totalEmissiveRadiance += room * (1.0 - fres) * (1.0 - cvLines) * (1.0 - cvSpan);
 }`);
+    if (probe) {
+      // G3: blend the sky reflection towards the captured city. Both PMREM maps have the same size.
+      const sample = 'textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) )';
+      const chunk = ShaderChunk.envmap_physical_pars_fragment;
+      if (chunk.includes(sample)) {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <envmap_physical_pars_fragment>',
+          'uniform samplerCube uProbe; uniform float uProbeMix;\n' + chunk.replace(sample,
+            `mix( ${sample}, textureLod( uProbe, envMapRotation * reflectVec, roughnessToMip( roughness ) ), uProbeMix )`));
+      } else console.warn('glass probe: envmap shader chunk changed, using the sky reflection');
+    }
   };
+  glass.customProgramCacheKey = () => `curv-glass-${+panes}${+blinds}${+lobby}${+probe}`;
+
+  const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
+  if (fx('band')) {
+    // G5: the refuge floor is an open, recessed level screened by louvres, not a flat black stripe
+    const y0 = slabY(TOWER_PARAMS.bandFloor - 1).toFixed(2), y1 = slabY(TOWER_PARAMS.bandFloor + 1).toFixed(2);
+    const pitch = (TOWER_PARAMS.floorToFloor / TOWER_PARAMS.bandLouvres).toFixed(4);
+    dark.onBeforeCompile = (sh) => {
+      sh.uniforms.uGlow = u.uGlow;
+      WPOS_VERT(sh);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uGlow;${COMMON}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+float cvBand = step(${y0}, vWPos.y) * step(vWPos.y, ${y1}) * (1.0 - step(0.5, abs(vWNor.y)));
+float cvSlat = gridLine(vWPos.y, ${pitch}, 0.11);
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.012, 0.012, 0.014), vec3(0.3, 0.31, 0.32), cvSlat), cvBand);`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow * 0.16;`);
+    };
+  }
 
   const mats: Record<string, Material> = {
     CURV_Slab: new MeshStandardMaterial({ color: new Color('#8f8c84'), roughness: 0.84, metalness: 0 }),
     CURV_Core: new MeshStandardMaterial({ color: new Color('#5e5d57'), roughness: 0.9, metalness: 0 }),
     CURV_Frame_White: frame,
-    CURV_Frame_DarkMetal: new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 }),
+    CURV_Frame_DarkMetal: dark,
     CURV_Paving: new MeshStandardMaterial({ color: new Color('#b0aba0'), roughness: 0.86, metalness: 0 }),
     CURV_Accent_Warm: new MeshStandardMaterial({ color: new Color('#9c4a24'), roughness: 0.5, metalness: 0.1 }),
     CURV_Roof: new MeshStandardMaterial({ color: new Color('#a2a19b'), roughness: 0.72, metalness: 0 }),
@@ -262,6 +338,13 @@ roughnessFactor = mix(roughnessFactor, 0.55, cvLines);`)
       u.uGlow.value = glow;
       u.uWash.value = wash;
       u.uWashCol.value.copy(washColor);
+    },
+    setReflection(sky: Texture, city: Texture | null, mix: number, intensity: number) {
+      // Without an explicit envMap three uses scene.environment and ignores material.envMapIntensity.
+      glass.envMap = sky;
+      glass.envMapIntensity = intensity;
+      u.uProbe.value = city ?? sky;
+      u.uProbeMix.value = city ? mix : 0;
     },
   };
 }
