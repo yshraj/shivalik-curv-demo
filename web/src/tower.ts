@@ -157,8 +157,8 @@ function build(root: Group): Tower {
   // ior 1.8 gives normal-incidence reflectance F0 ~ 0.08 (coated low-e is 0.08 to 0.15);
   // specularColor tints the reflection blue-grey. Both are ESTIMATED against the INI renders.
   const glass = new MeshPhysicalMaterial({
-    color: new Color('#2b4670'), roughness: 0.05, metalness: 0,
-    ior: 1.8, specularIntensity: 1, specularColor: new Color('#c4d6ea'),
+    color: new Color(fx('panes') ? '#3c4e66' : '#2b4670'), roughness: 0.05, metalness: 0,
+    ior: 1.8, specularIntensity: 1, specularColor: new Color(fx('panes') ? '#d3dde8' : '#c4d6ea'),
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   });
   const panes = fx('panes'), blinds = fx('blinds'), lobby = fx('lobby'), probe = fx('probe');
