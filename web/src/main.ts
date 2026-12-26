@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { detectQuality, TOWER } from './config';
 import { Sky } from './sky';
 import { makeState, sampleTod, TM_GAIN, TOD_COUNT } from './tod';
@@ -197,6 +198,28 @@ if (!q.mobile) {
 const bloom = new UnrealBloomPass(new Vector2(1, 1), 0.0, 0.62, 0.86);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// `?fx=grade`: a light photographic grade on the tone-mapped image (sRGB). A gentle S-curve for
+// contrast, warm shadows and cool highlights, and a faint vignette. One full-screen pass, no extra targets.
+if (fx('grade')) {
+  composer.addPass(new ShaderPass({
+    name: 'CurvGrade',
+    uniforms: { tDiffuse: { value: null }, uVig: { value: q.mobile ? 0.12 : 0.18 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; varying vec2 vUv;
+      void main(){
+        vec4 c = texture2D(tDiffuse, vUv);
+        vec3 x = c.rgb;
+        vec3 s = x * x * (3.0 - 2.0 * x);                  // smoothstep S-curve
+        x = mix(x, s, 0.28);
+        float l = dot(x, vec3(0.2126, 0.7152, 0.0722));
+        x += vec3(0.010, 0.003, -0.008) * (1.0 - smoothstep(0.0, 0.45, l));   // warm shadows
+        x += vec3(-0.004, 0.0, 0.010) * smoothstep(0.55, 1.0, l);              // cool highlights
+        vec2 d = vUv - 0.5; d.x *= 1.15;
+        x *= 1.0 - uVig * smoothstep(0.25, 0.85, length(d));
+        gl_FragColor = vec4(clamp(x, 0.0, 1.0), c.a);
+      }`,
+  }));
+}
 // Mobile renders without MSAA (q.msaa === 0) and v4 had no other anti-aliasing, so mullions and
 // bay edges shimmered. SMAA runs after OutputPass because it expects tone-mapped sRGB input.
 if (q.msaa === 0) composer.addPass(new SMAAPass());

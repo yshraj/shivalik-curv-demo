@@ -92,9 +92,12 @@ function fabricDraw(g: CanvasRenderingContext2D, s: number) {
   for (let x = 0; x < s; x += 3) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, s); g.stroke(); }
 }
 function contactDraw(g: CanvasRenderingContext2D, s: number) {
-  const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  // a soft-edged plateau rather than a radial falloff: furniture sits on a dark footprint with a blurred rim
+  g.filter = `blur(${s * 0.055}px)`;
+  g.fillStyle = 'rgba(0,0,0,0.85)';
+  const m = s * 0.2;
+  g.beginPath(); g.roundRect(m, m, s - 2 * m, s - 2 * m, s * 0.08); g.fill();
+  g.filter = 'none';
 }
 /** A screen with a few window panes and text rows. */
 function screenDraw(g: CanvasRenderingContext2D, s: number) {
@@ -424,11 +427,11 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
 
   // contact shadows under furniture and columns: one instanced draw of soft radial planes
   const shadowTex = canvasTex(owned, 128, contactDraw, 1, false);
-  const shadowMat = new MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, color: '#000000', opacity: 0.75 });
+  const shadowMat = new MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, color: '#000000', opacity: 0.8 });
   owned.mats.push(shadowMat);
   const footprints: Box[] = [...L.deskClusters, ...L.sofas, ...L.planters, ...(L.counter ? [L.counter] : [])];
   const flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
-  inst(new PlaneGeometry(1, 1), shadowMat, footprints.map((b) => m4.clone().compose(new Vector3(b.cx, fy + 0.014, b.cz), flat, new Vector3(b.hx * 2 * 1.3, b.hz * 2 * 1.3, 1))));
+  inst(new PlaneGeometry(1, 1), shadowMat, footprints.map((b) => m4.clone().compose(new Vector3(b.cx, fy + 0.014, b.cz), flat, new Vector3(b.hx * 2 * 1.42, b.hz * 2 * 1.42, 1))));
   inst(new PlaneGeometry(0.75, 0.75), shadowMat, chairs.map((mm) => { const p = new Vector3().setFromMatrixPosition(mm); return m4.clone().compose(p.setY(fy + 0.018), flat, s1); }));
   void q;
 
