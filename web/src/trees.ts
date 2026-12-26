@@ -372,7 +372,9 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
   const taken: Inst[] = [];
   const pick = (median: boolean) => {
     const v = R();
-    if (median) return v < 0.7 ? (v < 0.35 ? 7 : 8) : 6;
+    // Median trees are palms. Indices 7 and 8 date from a longer species list and match nothing, so
+    // without `?fx=trees` those trees stay undrawn, as before.
+    if (median) return v < 0.7 ? (v < 0.35 ? (FX_TREES ? 5 : 7) : FX_TREES ? 6 : 8) : 6;
     let a = 0;
     for (let i = 0; i < sp.length; i++) { a += sp[i].weight; if (v < a) return i; }
     return 0;
@@ -741,7 +743,7 @@ float treeHash(vec2 p) {
     const dg = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     // canopy radius per species (metres at unit scale): rain, neem, column, palm
     const CANOPY_R = [6.5, 5.0, 2.4, 3.2];
-    const drawn = insts.filter((t) => t.sp < sp.length);   // median trees (sp 7, 8) are not drawn
+    const drawn = insts.filter((t) => t.sp < sp.length);   // sp >= length is never drawn
     const dm4 = new Matrix4();
     const discs = new InstancedMesh(dg, dm, drawn.length);
     drawn.forEach((t, i) => {
