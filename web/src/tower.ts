@@ -161,7 +161,7 @@ function build(root: Group): Tower {
     ior: 1.8, specularIntensity: 1, specularColor: new Color(fx('panes') ? '#d3dde8' : '#c4d6ea'),
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   });
-  const panes = fx('panes'), blinds = fx('blinds'), lobby = fx('lobby'), probe = fx('probe');
+  const panes = fx('panes'), blinds = fx('blinds'), lobby = fx('lobby'), probe = fx('probe'), facade = fx('facade');
   const GROUND = TOWER_PARAMS.groundHeight.toFixed(3);
   glass.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = u.uGlow;
@@ -172,7 +172,8 @@ function build(root: Group): Tower {
     sh.uniforms.uInteriorMix = u.uInteriorMix;
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uGlow; uniform float uInteriorMix;${COMMON}`)
+      .replace('#include <common>', `#include <common>\nuniform float uGlow; uniform float uInteriorMix;${COMMON}${facade ? `
+float cvVn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 // Declared at main() scope on purpose: the roughness and emissive chunks below reuse them.
 float cvAng = atan(vWPos.z - (${CZ}), vWPos.x - (${CX}));
@@ -220,6 +221,16 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
   float tx = (h21(vec2(cvPane, cvFl + 31.0)) - 0.5) * 0.018 + pu * (h21(vec2(cvFl, cvPane + 7.0)) - 0.5) * 0.014;
   float ty = (h21(vec2(cvPane + 13.0, cvFl)) - 0.5) * 0.018 + pv * (h21(vec2(cvPane + 29.0, cvFl)) - 0.5) * 0.014;
   normal = normalize(normal + (viewMatrix * vec4(gT * tx + vec3(0.0, ty, 0.0), 0.0)).xyz * (1.0 - cvLines));
+}` : ''}${facade ? `
+{
+  // V7: large-scale waviness (oil-canning and uneven panes over whole floors): about 2 degrees at 15 to 40 m scale,
+  // so a mirror reflection of the sky and the city breaks into soft streaks across the facade, as in the INI renders
+  vec3 wN = normalize(vec3(vWNor.x, 0.0, vWNor.z));
+  vec3 wT = normalize(cross(wN, vec3(0.0, 1.0, 0.0)));
+  vec2 wp = vec2(cvArc, vWPos.y);
+  float w1 = cvVn(wp * vec2(0.045, 0.028)) - 0.5, w2 = cvVn(wp * vec2(0.14, 0.09) + 9.0) - 0.5, w3 = cvVn(wp * vec2(0.05, 0.03) + 31.0) - 0.5;
+  vec3 wd = wT * (w1 * 0.07 + w2 * 0.025) + vec3(0.0, w3 * 0.07 + w2 * 0.02, 0.0);
+  normal = normalize(normal + (viewMatrix * vec4(wd, 0.0)).xyz * (1.0 - cvLines));
 }` : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
@@ -265,7 +276,20 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
   vec3 nv3 = normalize(cameraPosition - vWPos);
   float nv = clamp(dot(nv3, normalize(vec3(vWNor.x, vWNor.y * 0.2, vWNor.z))), 0.0, 1.0);
   float fres = 0.08 + 0.92 * pow(1.0 - nv, 5.0);
-  totalEmissiveRadiance += room * (1.0 - fres) * (1.0 - cvLines) * (1.0 - cvSpan);
+  totalEmissiveRadiance += room * (1.0 - fres) * (1.0 - cvLines) * (1.0 - cvSpan);${facade ? `
+  // V7: sky wash. Real curtain wall reads lighter and silvery towards the crown, where it mirrors open sky, and
+  // darker at street level, where it mirrors ground, trees and the neighbours. The sky map sampled along an
+  // upward-biased normal, blurred, weighted by height and by Fresnel, gives that vertical gradient.
+  {
+    vec3 vdW = normalize(vViewPosition);
+    vec3 nUp = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);
+    vec3 skyR = getIBLRadiance(vdW, nUp, 0.32);
+    float hgt = smoothstep(6.0, 105.0, vWPos.y);
+    float wash = (0.10 + 0.85 * hgt) * (0.35 + 0.65 * fres) * (1.0 - cvLines) * (1.0 - cvSpan);
+    skyR = mix(vec3(dot(skyR, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.95, 1.0), skyR, 0.4);   // silvery, not saturated
+    skyR /= 1.0 + 1.6 * dot(skyR, vec3(0.2126, 0.7152, 0.0722));   // bright warm skies must not whiten the glass
+    totalEmissiveRadiance += skyR * wash * (1.0 - cvBlind * 0.6);
+  }` : ''}
 }`);
     if (probe) {
       // G3: blend the sky reflection towards the captured city. Both PMREM maps have the same size.
@@ -278,7 +302,7 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
       } else console.warn('glass probe: envmap shader chunk changed, using the sky reflection');
     }
   };
-  glass.customProgramCacheKey = () => `curv-glass-${+panes}${+blinds}${+lobby}${+probe}`;
+  glass.customProgramCacheKey = () => `curv-glass-${+panes}${+blinds}${+lobby}${+probe}${+facade}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
   if (fx('band')) {
