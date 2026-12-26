@@ -18,6 +18,7 @@ import { loadTower, warmDecoder, type Tower } from './tower';
 import { Loader, type Track } from './loader';
 import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
+import { installStory } from './story';
 import { buildSkyline, type Skyline } from './skyline';
 import type { Context } from './context';
 import { fx } from './fx';
@@ -159,7 +160,7 @@ const probe = fx('probe') && !q.mobile ? new CityProbe(renderer, pmrem, q.envSiz
 let cityMap: Texture | null = null, cityFor = -1, cityMix = 0;
 function updateReflection(dt: number) {
   if (!tower || !envRT || !fx('probe')) return;
-  if (probe && ctx && !todMoving && !envDirty && cityFor !== todCur && !renderer.shadowMap.needsUpdate) {
+  if (probe && ctx && !todMoving && !scrubbing && !envDirty && cityFor !== todCur && !renderer.shadowMap.needsUpdate) {
     cityMap = probe.capture(scene, tower.group, sky.mesh);
     cityFor = todCur;
   }
@@ -205,6 +206,22 @@ const st = makeState();
 const sunDir = new Vector3();
 const themeNight = () => document.documentElement.dataset.theme === 'night';
 let envDirty = true, lastEnv = 0;
+// Story scrubber: a continuous time-of-day drag. applyTod (shadow map and env invalidation) is throttled to 10 Hz.
+let scrubbing = false, scrubPending = -1, lastScrubApply = 0;
+function setTodScalar(t: number, final: boolean) {
+  todMoving = false;
+  todCur = todFrom = todTo = t;
+  scrubbing = !final;
+  const n = Math.round(t);
+  todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === n)));
+  placePill(n);
+  diag.todTarget = n;
+  const now = performance.now();
+  if (final || now - lastScrubApply > 100) {
+    applyTod(t); lastScrubApply = now; scrubPending = -1;
+    if (final) envDirty = true; // one PMREM rebuild on release
+  } else scrubPending = t;
+}
 
 function applyTod(t: number) {
   sampleTod(t, st);
@@ -531,7 +548,8 @@ function tick(now: number) {
     applyTod(todCur);
     if (k >= 1) { todMoving = false; todCur = todTo; }
   }
-  if (envDirty && (now - lastEnv > (q.mobile ? 260 : 130) || !todMoving)) {
+  if (scrubPending >= 0 && now - lastScrubApply > 100) { applyTod(scrubPending); lastScrubApply = now; scrubPending = -1; }
+  if (envDirty && (scrubbing ? now - lastEnv > 100 : (now - lastEnv > (q.mobile ? 260 : 130) || !todMoving))) {
     rebuildEnv(); envDirty = false; lastEnv = now;
   }
 
@@ -543,6 +561,7 @@ function tick(now: number) {
     camera.lookAt(...freeCam.t);
     camera.updateProjectionMatrix();
   } else rig.update(dt, sp);
+  story?.update(sp);
   diag.prog = rig.prog;
   resetBtn.classList.toggle('show', rig.userOffset > 0.03 || scrollY > 80);
 
@@ -671,5 +690,7 @@ canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); rendere
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 
 placePill(todTo);
+// Story layer (captions, rail, ?stop=, ?present=1, scrubber). Hidden while the user is inside an office.
+const story = fx('story') ? installStory({ rig, setTod, setTodScalar, getTod: () => todCur, reduced: reduce }) : null;
 mark('boot-start');
 void boot();
