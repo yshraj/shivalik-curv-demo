@@ -223,10 +223,10 @@ const shaftPass = fx('shafts') ? new ShaderPass({
       if (uStr < 0.002) { gl_FragColor = c; return; }
       vec2 d = (uSun - vUv);
       float len = length(d);
-      vec2 stp = d / float(${q.mobile ? 14 : 28}) * 0.9;
+      vec2 stp = d / float(${q.mobile ? 8 : 12}) * 0.9;
       vec2 uv = vUv + stp * h(vUv * 931.7);
       vec3 acc = vec3(0.0); float w = 1.0, wsum = 0.0;
-      for (int i = 0; i < ${q.mobile ? 14 : 28}; i++) {
+      for (int i = 0; i < ${q.mobile ? 8 : 12}; i++) {
         vec3 s = texture2D(tDiffuse, uv).rgb;
         float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
         acc += s * smoothstep(0.55, 0.9, l) * w; wsum += w;
