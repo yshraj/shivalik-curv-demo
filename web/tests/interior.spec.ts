@@ -177,6 +177,25 @@ test.describe('desktop', () => {
   });
 });
 
+test.describe('reduced motion', () => {
+  test.skip(({ isMobile }) => isMobile, 'desktop flow');
+  test.use({ reducedMotion: 'reduce' });
+
+  test('entering and leaving work without the flight or the fade', async ({ page }) => {
+    const { errors } = await boot(page);
+    await tower(page); await page.waitForTimeout(450);
+    const before = await curv(page);
+    await page.locator('#floorPanel .fpPrimary').click();
+    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('inside');
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('idle');
+    await settle(page);
+    const after = await curv(page);
+    expect(Math.hypot(after.camera[0] - before.camera[0], after.camera[1] - before.camera[1], after.camera[2] - before.camera[2]), 'camera restored').toBeLessThan(0.5);
+    expect(errors.filter((e) => !/glass probe/.test(e))).toEqual([]);
+  });
+});
+
 test.describe('phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'phone flow');
 

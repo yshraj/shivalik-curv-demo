@@ -73,6 +73,14 @@ test.describe('spatial integrity', () => {
     }
   });
 
+  test('seeded people stand off carriageways and outside buildings', async ({ page }) => {
+    await page.goto('/?debug=1&capture=1');
+    await page.waitForFunction(() => (window as unknown as { __curv?: { phase: string } }).__curv?.phase === 'ready', null, { timeout: 120_000 });
+    const r = (await validate(page)) as unknown as { people: { count: number; violations: number } | null };
+    expect(r.people?.count, 'figures placed').toBeGreaterThan(0);
+    expect(r.people!.violations).toBe(0);
+  });
+
   test('lane graph: every lane has an exit and dead ends near the site are rare', async ({ page }) => {
     await boot(page);
     const r = await validate(page);
