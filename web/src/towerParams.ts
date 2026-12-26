@@ -5,7 +5,7 @@
  * Frames: the generator works in Blender (X east, Y north, Z up). glTF / three.js is
  * x = X, y = Z, z = -Y, which is the frame every function in this module returns.
  */
-import P from '../../modeling/params/curv_params.json';
+import P from '../../modeling/params/curv_params.json' with { type: 'json' };
 
 /** A point on the plan in three.js coordinates. */
 export interface PlanPoint { x: number; z: number }
