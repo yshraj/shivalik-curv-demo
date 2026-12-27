@@ -466,6 +466,8 @@ interface Car {
   body: [number, number, number]; color: number; stopped: number; ghost: boolean; respawns?: number; geoHold?: number; why?: string; guardBy?: number; guardT?: number; backed?: number; reverse?: number;
   /** V8 fleet: vehicle kind (index into KINDS, -1 for the V7 unit car), width, paint, own IDM headway and comfort decel */
   kind: number; w: number; hex: string; T: number; a: number;
+  /** V8 fleet: where the car was when it last moved on (5 m) and when, for the standstill test */
+  anchor?: Vec2; anchorT?: number;
 }
 const PAINT = ['#f1f1ee', '#f1f1ee', '#f1f1ee', '#ececea', '#e4e5e7', '#c4c7cc', '#a9adb3', '#8e9399', '#2b2e33', '#1c1e22', '#7d1f22', '#2e4f8f', '#cfc3a6', '#5d6b5a'];
 /** body scale [length, height, width] of unit car (4.4 x 1.5 x 1.82 m) */
@@ -647,7 +649,9 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = grid.get((gx + a + 512) * 4096 + (gz + b + 512)); if (l) out.push(...l); }
     return out;
   }
-  const halfW = (c: Car) => c.w / 2;
+  // V8: the guard treats every vehicle as at least 1.82 m wide (the validator's footprint), so a 0.36 m
+  // two-wheeler keeps the same clearance as a car; the drawn bike keeps its real width
+  const halfW = (c: Car) => Math.max(c.w, FLEET ? 1.82 : 0) / 2;
   /** Centre positions of car i along its own planned path, every 1 m for `look` metres. */
   const pathBuf: Vec2[] = Array.from({ length: 16 }, () => [0, 0] as Vec2);
   function pathAhead(c: Car, look: number): number {
@@ -780,8 +784,10 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
 
   let densityFactor = 1;
   let recycledStuck = 0;
+  let simT = 0; // simulated seconds, for the fleet standstill test
   let visible: (x: number, z: number) => boolean = () => true;
   function step(dt: number) {
+    simT += dt;
     rebuildIndex();
     rebuildPoses();
     const acc = new Float32Array(cars.length);
@@ -831,7 +837,15 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
     // camera key) is recycled to a source. No car is ever removed in plain view near the tower.
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
-      if (c.stopped > 40 && (Math.hypot(P[i].x, P[i].z) > simRadius * 0.55 || !visible(P[i].x, P[i].z)) && respawn(i)) { c.stopped = 0; recycledStuck++; }
+      const far = Math.hypot(P[i].x, P[i].z) > simRadius * 0.55 || !visible(P[i].x, P[i].z);
+      if (FLEET) {
+        // V8: a queue that creeps (v above 0.2 now and then) never accrues 40 s of "stopped", so measure
+        // standstill by displacement instead: no movement of 5 m for 45 s of simulated time
+        if (!c.anchor || Math.hypot(P[i].x - c.anchor[0], P[i].z - c.anchor[1]) > 5) { c.anchor = [P[i].x, P[i].z]; c.anchorT = simT; }
+        if (simT - (c.anchorT ?? simT) > 45 && far && respawn(i)) { c.stopped = 0; c.anchor = undefined; recycledStuck++; }
+        continue;
+      }
+      if (c.stopped > 40 && far && respawn(i)) { c.stopped = 0; recycledStuck++; }
     }
   }
   function rebuildNodeEntry(i: number) {
