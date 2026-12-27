@@ -96,6 +96,9 @@ const SPECS: Spec[] = [
 ];
 
 // V6 look changes, each behind its own switch so `?fx=none` restores the V5 keyframes exactly.
+// V8 (fx 'cumulus'): the golden-hour cloud shade was a lilac (#8d8098) that tinted the whole sky
+// pink; a neutral warm grey and a cream lit side read as a natural golden sky. Other keyframes unchanged.
+if (fx('cumulus')) Object.assign(SPECS[1], { cloudShade: '#a59c9a', cloudLit: '#fff0dc' });
 // L1: a south-south-east day sun rakes the curved west face the hero stop looks at.
 if (fx('sun')) SPECS[0].sunAz = 160;
 // L3: a neutral warm-white wash keeps the frame reading white at blue hour and night.

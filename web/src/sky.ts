@@ -1,4 +1,4 @@
-import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { BackSide, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, RepeatWrapping, RGBAFormat, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 import { fx } from './fx';
 
 const vert = /* glsl */ `
@@ -225,6 +225,175 @@ void main(){
 }
 #endif`;
 
+/** V8 cumulus sky (fx 'cumulus'). */
+const frag8 = /* glsl */ `
+precision highp float;
+varying vec3 vDir;
+uniform vec3 uSunDir, uZenith, uHorizon, uHaze, uCloudLit, uCloudShade, uSunColor;
+uniform float uCover, uStars, uTime, uDisc;
+uniform float uCirrusCover;
+
+float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+float hash3(vec3 p){ p = fract(p*vec3(443.897,441.423,437.195)); p += dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+float cirrusFbm(vec2 p, float stretch) {
+  p.x *= stretch;
+  float a = 0.5, s = 0.0;
+  for(int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.2 + vec2(31.7, 17.3); a *= 0.45; }
+  return s;
+}
+
+// ---- V8 sky (behind fx 'cumulus') ----
+// Two cumulus layers on world-space planes: the sky sphere is centred on the camera, so each
+// layer's plane point is camera.xz + dir.xz * t with t = (altitude - camera.y) / dir.y. Moving the
+// camera therefore slides the near layer more than the far one (parallax), and horizon perspective
+// comes from the projection itself. Noise is a baked, tileable texture (one fetch = four octaves),
+// so the fragment cost is a handful of texture reads instead of the V7 chain of hash noises.
+const mat2 ROT8 = mat2(0.8, 0.6, -0.6, 0.8);
+uniform sampler2D uNoise;   // R/G/B/A: value noise with 4, 8, 16, 32 cells per tile
+uniform vec3 uCam;          // camera world position (the sky sphere follows it)
+
+// Coverage field: a four-octave fbm in a single fetch, weights sum to 1
+float cover4(vec2 p){ return dot(texture2D(uNoise, p), vec4(0.42, 0.30, 0.18, 0.10)); }
+
+// Warped base field with detail that erodes only the edges, so interiors stay solid and the
+// boundary breaks into wisps instead of a hard flat outline
+float layerDens(vec2 p, float th){
+  vec2 w = texture2D(uNoise, p * 0.13 + vec2(0.37, 0.11)).rg - 0.5;
+  vec2 q = ROT8 * (p + w * 0.45);
+  float base = cover4(q);
+  float det = texture2D(uNoise, q * 1.9 + vec2(0.31, 0.67)).a - 0.5;
+  // very low-frequency clustering: fields of cumulus with clear gaps, not an even mackerel pattern
+  float cl = texture2D(uNoise, p * 0.05 + vec2(0.61, 0.23)).b - 0.5;
+  float v = base + det * 0.10 * (1.0 - smoothstep(th, th + 0.2, base)) + cl * 0.20;
+  return smoothstep(th, th + 0.18, v);
+}
+
+// x: density, y: sun-lit fraction (Beer along three taps towards the sun), z: silver lining, w: forward scatter
+vec4 cumulus(vec2 p, float th, float sd){
+  float d0 = layerDens(p, th);
+  if(d0 < 0.003) return vec4(0.0);
+  vec2 st = uSunDir.xz / max(uSunDir.y, 0.14) * 0.06;   // one tap step, in tiles, towards the sun
+  float tau = layerDens(p + st, th) + layerDens(p + st * 2.0, th);
+#if OCT >= 5
+  tau += layerDens(p + st * 3.2, th);
+#endif
+  float beer = exp(-tau * 1.2);
+  float rim = 4.0 * d0 * (1.0 - d0);                    // thin edge where the sun gets through
+  return vec4(d0, 0.2 + 0.8 * beer, pow(sd, 6.0) * rim * beer, pow(sd, 3.0) * (0.35 + 0.65 * d0));
+}
+
+void main(){
+  vec3 d = normalize(vDir);
+  float h = d.y;
+  float up = clamp(h,0.,1.);
+  vec3 col = mix(uHorizon, uZenith, pow(up,0.5));
+  col = mix(col, uHaze, exp(-up * 9.0) * 0.6);
+  float sd = max(dot(d,uSunDir),0.);
+  float below = smoothstep(-0.02,0.04,h);
+  float low = 1.0 - smoothstep(0.08, 0.45, uSunDir.y);
+  vec3 warm = mix(uSunColor, vec3(1.0, 0.56, 0.28), low * 0.6);
+  col += warm * (pow(sd, 4.) * 0.08 + pow(sd, 24.) * 0.12 + pow(sd, 260.) * 0.45) * below;
+  col += uSunColor * (pow(sd, 900.) * mix(2.0, 0.35, low) + smoothstep(0.99985,0.99995,sd) * uDisc * mix(12.,3.0,low)) * below;
+
+  float night = smoothstep(0.08, 0.3, uStars);
+  if(h > 0.0){
+    // Cirrus: unchanged from V7
+    float cirrusHeight = h + 0.15;
+    vec2 cirrusUV = d.xz / (cirrusHeight + 0.08) * 0.35;
+    vec2 c1 = cirrusUV + vec2(uTime * 0.012, uTime * 0.004);
+    float cirrus1 = cirrusFbm(c1, 3.2);
+    vec2 c2 = cirrusUV * 0.6 + vec2(uTime * 0.006, uTime * 0.002);
+    float cirrus2 = cirrusFbm(c2, 2.4);
+    float c1Mask = smoothstep(0.52 - uCirrusCover * 0.15, 0.74 - uCirrusCover * 0.15, cirrus1);
+    float c2Mask = smoothstep(0.48 - uCirrusCover * 0.12, 0.76 - uCirrusCover * 0.12, cirrus2);
+    float cirrusMask = max(c1Mask * 0.7, c2Mask * 0.5);
+    float cirrusLit = clamp((cirrus1 - cirrus2) * 2.0 + 0.6, 0.0, 1.0);
+    vec3 cirrusColor = mix(uCloudShade * 0.9, uCloudLit, cirrusLit);
+    cirrusColor += warm * (0.05 * pow(sd, 3.0) + 0.12 * pow(sd, 16.0));
+    cirrusMask *= smoothstep(0.08, 0.35, h) * smoothstep(0.9, 0.5, h);
+    col = mix(col, cirrusColor, cirrusMask * 0.45 * uCirrusCover);
+
+    // Cumulus: far layer first (thinner, hazier), then the near layer over it
+    float fadeH = smoothstep(0.0, 0.05, h);
+    float th = 0.74 - uCover * 0.42;
+    vec2 wind = uTime * vec2(4.0, 1.5);                   // metres of drift per unit time
+    float tF = max(2600.0 - uCam.y, 1.0) / h;             // distance to the far plane along dir
+    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 2200.0, th + 0.03, sd);
+    float hzF = 1.0 - exp(-tF / 9000.0);
+    vec3 cF = mix(uCloudShade, uCloudLit, fa.y) + uSunColor * (fa.z * 1.2 + fa.w * fa.x * 0.10);
+    cF = mix(cF, uHaze, 0.35 + 0.6 * hzF);
+    float aF = fa.x * fadeH * (1.0 - 0.5 * hzF) * 0.75;
+    col = mix(col, cF, aF);
+
+    float tN = max(1000.0 - uCam.y, 1.0) / h;             // distance to the near plane
+    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 760.0, th, sd);
+    float hzN = 1.0 - exp(-tN / 12000.0);
+    vec3 cN = mix(uCloudShade, uCloudLit, na.y);
+    cN += uSunColor * (na.z * 1.4 + na.w * na.x * 0.12);
+    cN += uHorizon * 0.10 * (1.0 - na.y);                  // bounce from the lit city and ground
+    cN *= mix(0.78, 1.0, smoothstep(0.03, 0.35, h));       // darker bases towards the horizon
+    cN = mix(cN, uHaze, hzN * 0.85);
+    float aN = na.x * fadeH;
+    col = mix(col, cN, aN * 0.94);
+
+    float c = max(aN, aF);
+    col += uHorizon * 0.25 * night * (1.0 - smoothstep(0.02, 0.3, h)) * (1.0 - c);
+
+    // Stars: sparse, hidden by cloud and cirrus
+    vec3 sg = d * 280.;
+    float hs = hash3(floor(sg));
+    float st = step(0.985, hs) * smoothstep(0.2, 0.0, length(fract(sg) - 0.5)) * (0.45 + 0.55 * fract(hs * 37.0));
+    col += vec3(0.85, 0.9, 1.0) * st * 0.7 * uStars * smoothstep(0.04, 0.3, h) * (1.0 - c) * (1.0 - cirrusMask);
+
+    float moonOn = night * smoothstep(0.05, 0.2, uSunDir.y);
+    float md = smoothstep(0.99962, 0.99972, sd) * moonOn * (1.0 - c);
+    col = mix(col, vec3(0.9, 0.92, 1.0), md);
+    col += vec3(0.5, 0.56, 0.75) * pow(sd, 300.0) * 0.25 * moonOn * (1.0 - c);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+/**
+ * V8: tileable value noise baked once at startup. Channels hold four octaves (4, 8, 16, 32 cells per
+ * tile) so the cloud shader reads a full fbm with one texture fetch. Mipmapped, so distant clouds
+ * blur into the horizon haze instead of shimmering.
+ */
+function bakeCloudNoise(size = 256): DataTexture {
+  const cells = [4, 8, 16, 32];
+  const data = new Uint8Array(size * size * 4);
+  const lattice = (ch: number, i: number, j: number, n: number) => {
+    let h = Math.imul(((i % n) + n) % n, 374761393) ^ Math.imul(((j % n) + n) % n, 668265263) ^ Math.imul(ch + 1, 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+  for (let ch = 0; ch < 4; ch++) {
+    const n = cells[ch];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = (x / size) * n, v = (y / size) * n;
+        const i0 = Math.floor(u), j0 = Math.floor(v);
+        const fu = u - i0, fv = v - j0;
+        const su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv);
+        const a = lattice(ch, i0, j0, n), b = lattice(ch, i0 + 1, j0, n);
+        const c = lattice(ch, i0, j0 + 1, n), d = lattice(ch, i0 + 1, j0 + 1, n);
+        const val = (a + (b - a) * su) + ((c + (d - c) * su) - (a + (b - a) * su)) * sv;
+        data[(y * size + x) * 4 + ch] = Math.round(val * 255);
+      }
+    }
+  }
+  const tex = new DataTexture(data, size, size, RGBAFormat);
+  tex.wrapS = tex.wrapT = RepeatWrapping;
+  tex.magFilter = LinearFilter;
+  tex.minFilter = LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class Sky {
   readonly material: ShaderMaterial;
   readonly mesh: Mesh;
@@ -232,9 +401,11 @@ export class Sky {
   private sun = new Vector3();
 
   constructor(octaves: number) {
+    // V8 cumulus replaces the V7 fragment when on; -cumulus falls back to the V7 path (CLOUDS_V7) and none to V5
+    const v8 = fx('cumulus');
     this.material = new ShaderMaterial({
       vertexShader: vert,
-      fragmentShader: frag,
+      fragmentShader: v8 ? frag8 : frag,
       defines: {
         OCT: octaves,
         ...(fx('halo') ? { SOFT_HALO: '' } : {}),
@@ -252,6 +423,8 @@ export class Sky {
         uCloudLit: { value: new Color() }, uCloudShade: { value: new Color() }, uSunColor: { value: new Color() },
         uCover: { value: 0.5 }, uStars: { value: 0 }, uTime: { value: 0 }, uDisc: { value: 1 },
         uCirrusCover: { value: 0.6 },  // H4: default cirrus coverage
+        uNoise: { value: v8 ? bakeCloudNoise() : null },  // V8 baked cloud noise
+        uCam: { value: new Vector3() },                   // V8: camera position, for layer parallax
       },
     });
     this.mesh = new Mesh(new SphereGeometry(4000, 32, 16), this.material);
@@ -271,7 +444,11 @@ export class Sky {
     u.uCirrusCover.value = s.cirrus ?? 0.6;
   }
 
-  tick(time: number) { this.material.uniforms.uTime.value = time; }
+  tick(time: number) {
+    this.material.uniforms.uTime.value = time;
+    // the sky sphere is centred on the camera (main.ts), so its position is the camera's world position
+    this.material.uniforms.uCam.value.copy(this.mesh.position);
+  }
 
   /**
    * H4: Get the current wind time for cloud shadow synchronization.
