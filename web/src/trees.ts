@@ -35,11 +35,13 @@ interface Lobe { x: number; y: number; z: number; r: number; flat: number }
  * Reference: Real subcontinental street trees read olive/khaki, not grass-green.
  * The previous palette (#5b7e38 mid, #93b05a hi) was too saturated/vibrant.
  */
+const FX_TREES = fx('trees');
 const TRUNK_A = new Color('#5a4c3e');
 const TRUNK_B = new Color('#3a3128');
-const LEAF_DARK = new Color('#3a4532');   // deeper olive-grey
-const LEAF_MID = new Color('#566b48');    // muted olive (was #5b7e38)
-const LEAF_HI = new Color('#7a9060');     // desaturated sage (was #93b05a)
+// V8 (`?fx=trees`): more chroma, so the canopy reads green-olive under warm light, not grey; V5 values otherwise
+const LEAF_DARK = FX_TREES ? new Color('#2f4226') : new Color('#3a4532');   // deeper olive-grey
+const LEAF_MID = FX_TREES ? new Color('#557138') : new Color('#566b48');    // muted olive
+const LEAF_HI = FX_TREES ? new Color('#86a158') : new Color('#7a9060');     // desaturated sage
 // V5: Flowering trees removed - pink masses were jarring and unrealistic
 
 function h31(x: number, y: number, z: number) {
@@ -66,7 +68,6 @@ type Pal = { dark: Color; mid: Color; hi: Color };
  * (no alphaMap or alphaTest), because GTAOPass renders its normal buffer with a MeshNormalMaterial
  * override that ignores alphaTest: alpha-tested cards draw square dark AO halos on desktop.
  */
-const FX_TREES = fx('trees');
 /**
  * `?fx=leafsss` (needs `trees`): leaf translucency when backlit by the sun, bark relief, a per-vertex
  * exposure attribute (`aExp`: 0 on wood, 0.3-1 on leaves) that gates both, per-tree clump offsets,
@@ -93,7 +94,7 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
     const lo = vnoise(nx * 1.9 + seed, ny * 1.9, nz * 1.9);
     const hi = vnoise(nx * 5.4 + seed * 3, ny * 5.4, nz * 5.4);
     // `?fx=trees`: a finer ragged edge breaks the lobe outline (no extra triangles)
-    const ragged = FX_TREES ? 0.3 * (vnoise(nx * 11.5 + seed * 5, ny * 11.5, nz * 11.5) - 0.5) : 0;
+    const ragged = FX_TREES ? 0.12 * (vnoise(nx * 7.5 + seed * 5, ny * 7.5, nz * 7.5) - 0.5) : 0;
     const bump = 0.72 + 0.5 * lo + 0.2 * hi + ragged;
     p.setXYZ(i, nx * bump * l.r * core + l.x, ny * bump * l.r * l.flat * core + l.y, nz * bump * l.r * core + l.z);
     // Foliage catches sky light from above; a true sphere normal reads as a plastic ball.
@@ -288,11 +289,11 @@ function leafMask(size = 256, sss = false) {
   if (sss) { c.fillStyle = '#000'; c.fillRect(0, 0, size, size); } else c.clearRect(0, 0, size, size);
   const R = rng(9182);
   const cx = size / 2, cy = size / 2;
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0, n = FX_TREES ? 480 : 320; i < n; i++) {
     const a = R() * Math.PI * 2;
     const rad = Math.pow(R(), 0.62) * size * 0.46;
     const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad * 0.86;
-    const rr = size * (0.014 + R() * 0.03) * (1 - rad / (size * 0.52) * 0.4);
+    const rr = FX_TREES ? size * (0.018 + R() * 0.032) * (1 - rad / (size * 0.52) * 0.4) : size * (0.014 + R() * 0.03) * (1 - rad / (size * 0.52) * 0.4);
     c.fillStyle = '#fff';
     c.save(); c.translate(x, y); c.rotate(a + (R() - 0.5) * 1.4);
     c.beginPath(); c.ellipse(0, 0, rr * 2.1, rr * 0.8, 0, 0, 6.3); c.fill();
@@ -592,6 +593,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * vec3(0.82, 0.90, 1.08), uNi
 }
 #endif
 #include <opaque_fragment>`);
+      // V8 warm bounce: sunlit ground and walls bounce warm light into the canopy and trunk. Under a low sun the
+      // sky fill is blue-lavender, and leaves lit only by it read grey; a small warm lift stops that without a tint.
+      if (FX_TREES && !FX_SSS) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * vec3(0.11, 0.095, 0.04) * (1.0 - uNight) * 0.7;
+#include <opaque_fragment>`);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 uniform float uTime;
@@ -767,7 +772,8 @@ float treeHash(vec2 p) {
     group.add(sm);
   }
 
-  if (scrub.length) {
+  // `?fx=scrub` replaces this vacant-land scrub with groundcover.ts (OSM-driven); `?fx=none` keeps it
+  if (scrub.length && !fx('scrub')) {
     // dry scrub and grass tussocks: three crossed alpha cards (6 tris) using the leaf mask,
     // tinted olive to straw per instance
     const cards: BufferGeometry[] = [];

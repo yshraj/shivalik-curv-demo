@@ -10,6 +10,8 @@ import { buildRoads, type Roads } from './roads';
 import { KEYS } from './rig';
 import { OCC, ROADS, STATS, TOWER_KEEP, RAMP, carriagewayClearance, isSurfaced, nearestRoad, occNear, offsetPolyline, polylineLength, polylineNormals, slicePolyline } from './site/network';
 import { buildTrees, type Trees } from './trees';
+import { buildGroundcover, type Groundcover } from './groundcover';
+import { fx } from './fx';
 import { buildProps, type Props } from './props';
 import { buildPeople, type People } from './people';
 import { buildTraffic, type Traffic } from './traffic';
@@ -100,6 +102,9 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
   const corridor = cameraCorridor();
   const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor), q.mobile);
   group.add(trees.group);
+  // `?fx=scrub`: tufts and gravel from OSM land use replace the trees.ts vacant-land scrub (which `?fx=none` keeps)
+  const cover: Groundcover | null = fx('scrub') ? buildGroundcover(q.treeRadius, q.mobile, buildings.footprints.concat(KEEP_CLEAR, corridor)) : null;
+  if (cover) group.add(cover.group);
   await finished('trees');
 
   onStep?.('props');
@@ -230,7 +235,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
       return { network: STATS, recycledStuck: traffic.recycledStuck, people: people ? { count: people.count, violations: people.violations, positions: people.positions } : null, trees: trees.positions, ...validate(snap, traffic.graph) };
     },
     dispose() {
-      ground.dispose(); roads.dispose(); buildings.dispose(); trees.dispose(); props.dispose(); traffic.dispose(); people?.dispose();
+      ground.dispose(); roads.dispose(); buildings.dispose(); trees.dispose(); cover?.dispose(); props.dispose(); traffic.dispose(); people?.dispose();
       headMat.dispose(); poolMat.dispose(); disposables.forEach((d) => d.dispose());
     },
   };

@@ -3,10 +3,12 @@ import {
   RepeatWrapping, SRGBColorSpace,
 } from 'three';
 import { AREAS, DROPOFF, FOOTPRINTS, NODES, PLOT, RAMP, ROADS, isSurfaced, offsetPolyline } from './site/network';
+import { scrubField } from './groundcover';
 import { fx } from './fx';
 
 /** `?fx=ground`: near-field soil grain, gravel speckle and grass tone, under about 85 m (GR1). */
 const FX_GROUND = fx('ground');
+const FX_SCRUB = fx('scrub');
 /**
  * `?fx=wear`: road and paving wear. Ground side: sand drifting along kerbs, oil and dirt round junctions,
  * paving joints on the tower forecourt, and macro soil variation in the shader. Every addition is gated,
@@ -73,6 +75,28 @@ const LAND: Record<string, string> = {
   swimming_pool: '#5b9bb8', water: '#4f7f97',
 };
 
+/** Soil and dry-scrub tone from the planting's clump field, painted at 160 px and smoothed up to the layer. */
+function paintScrubField(c: CanvasRenderingContext2D, size: number, xmin: number, zmin: number, ext: number) {
+  const N = 160;
+  const off = document.createElement('canvas');
+  off.width = off.height = N;
+  const oc = off.getContext('2d')!;
+  const img = oc.createImageData(N, N);
+  const bare = [172, 154, 118], scrub = [104, 106, 66];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = xmin + ((i + 0.5) / N) * ext, z = zmin + ((j + 0.5) / N) * ext;
+    const t = Math.min(1, Math.max(0, (scrubField(x, z) - 0.42) / 0.22));
+    const k = (j * N + i) * 4;
+    for (let q = 0; q < 3; q++) img.data[k + q] = bare[q] + (scrub[q] - bare[q]) * t;
+    img.data[k + 3] = 255 * (0.5 + 0.4 * t);
+  }
+  oc.putImageData(img, 0, 0);
+  c.save();
+  c.imageSmoothingEnabled = true;
+  c.drawImage(off, 0, 0, size, size);
+  c.restore();
+}
+
 function paintRealMap(c: CanvasRenderingContext2D, size: number, cx: number, cz: number, ext: number, layer: Layer) {
   const xmin = cx - ext / 2, zmin = cz - ext / 2;
   const X = (x: number) => ((x - xmin) / ext) * size;
@@ -102,10 +126,25 @@ function paintRealMap(c: CanvasRenderingContext2D, size: number, cx: number, cz:
     c.beginPath(); c.ellipse(X(x), Y(z), S(r), S(r * (0.5 + R() * 0.5)), R() * 3, 0, 6.3); c.fill();
   }
 
+  // `?fx=scrub`: the open land is not one colour. Bare soil and dry scrub follow the same clump field that
+  // places the tufts (groundcover.ts), so the painted patches and the planting agree.
+  if (FX_SCRUB) paintScrubField(c, size, xmin, zmin, ext);
+
   // Land cover, drawn largest first so small polygons stay on top
   for (const a of [...AREAS].sort((p, q) => q.areaM2 - p.areaM2)) {
     if (!(a.kind in LAND) || a.areaM2 > 2_000_000) continue;
     poly(a.pts); c.fillStyle = LAND[a.kind]; c.fill();
+    if (FX_SCRUB && a.kind === 'construction') {
+      // loose stone and grit over compacted earth: small light and dark flecks, clipped to the site
+      c.save(); poly(a.pts); c.clip();
+      for (let k = 0; k < (layer === 'near' ? 900 : 260); k++) {
+        const p = a.pts[Math.floor(R() * a.pts.length)];
+        c.fillStyle = R() < 0.5 ? 'rgba(232,224,206,0.55)' : 'rgba(78,70,56,0.45)';
+        const x = X(p[0] + (R() - 0.5) * 60), y = Y(p[1] + (R() - 0.5) * 60), r = S(0.6 + R() * 1.6);
+        c.fillRect(x, y, r, r * (0.6 + R() * 0.6));
+      }
+      c.restore();
+    }
     if (a.kind === 'grass' || a.kind === 'park') {
       // mowing stripes and tonal variation inside lawns
       c.save(); poly(a.pts); c.clip();
