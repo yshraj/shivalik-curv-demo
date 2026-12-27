@@ -2,7 +2,7 @@
 // node make_lm_glb.mjs <blender_tmp.glb> <original curv.glb> <out curv_lm.glb> <atlas_a.rgb> <atlas_b.rgb> <outdir> <resA> <resB>
 // - renames the single exported UV layer (TEXCOORD_0) to TEXCOORD_1, geometry untouched
 // - Draco with >= 14-bit texcoords, checks triangle counts, per-material bounds and attribute set against the original
-// - converts the raw RGB atlases (top row first) to WebP curv_lm_a.webp / curv_lm_b.webp
+// - converts the low-detail RGB atlas (top row first) to curv_lm_b.webp; atlas A is only used for vertex_bake
 // The original curv.glb is only read, never written. Resolve packages from a dir that has node_modules (see README note in the script).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +57,7 @@ for (const mesh of doc.getRoot().listMeshes()) {
   }
 }
 // no dedup()/prune(): dedup merges the identical default materials, and prune() drops TEXCOORD_1 (no texture uses it)
-await doc.transform(draco({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 14 }));
+await doc.transform(draco({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 14, quantizeGeneric: 10 }));
 await io.write(outGlb, doc);
 
 // verify the written file against the original
@@ -71,8 +71,9 @@ for (const k of Object.keys(origSum)) {
   const dtris = b.tris - a.tris;
   const dbounds = Math.max(...[0, 1, 2].map((i) => Math.max(Math.abs(a.min[i] - b.min[i]), Math.abs(a.max[i] - b.max[i]))));
   const hasLm = b.attrs.has('TEXCOORD_1');
-  if (dtris !== 0 || dbounds > 0.02 || !hasLm) ok = false;
-  rows.push(`${k}: tris ${a.tris}->${b.tris} bounds dev ${dbounds.toFixed(4)} m TEXCOORD_1 ${hasLm}`);
+  const vtx = k === 'CURV_Frame_White';
+  if (dtris !== 0 || dbounds > 0.02 || !hasLm || (vtx && !b.attrs.has('_BAKE'))) ok = false;
+  rows.push(`${k}: tris ${a.tris}->${b.tris} bounds dev ${dbounds.toFixed(4)} m TEXCOORD_1 ${hasLm}${b.attrs.has('_BAKE') ? ' _BAKE' : ''}`);
 }
 for (const k of Object.keys(newSum)) if (!origSum[k]) { ok = false; rows.push(`EXTRA ${k}`); }
 console.log(rows.join('\n'));
@@ -83,7 +84,7 @@ if (!ok) process.exit(1);
 
 // atlases: raw top-first RGB -> WebP
 fs.mkdirSync(outDir, { recursive: true });
-for (const [raw, res, name] of [[rawA, resA, 'curv_lm_a.webp'], [rawB, resB, 'curv_lm_b.webp']]) {
+for (const [raw, res, name] of [[rawB, resB, 'curv_lm_b.webp']]) {
   const dst = path.join(outDir, name);
   await sharp(fs.readFileSync(raw), { raw: { width: res, height: res, channels: 3 } })
     .webp({ quality: 90, smartSubsample: false, effort: 6 })

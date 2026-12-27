@@ -33,6 +33,7 @@ import time
 
 import numpy as np
 from mathutils import Vector
+from mathutils.kdtree import KDTree
 
 
 def parse_args():
@@ -56,11 +57,17 @@ def parse_args():
 
 # Detail atlas A; everything else goes to the low-detail atlas B.
 GROUP_A_PREFIXES = ("CURV_Frame_Members", "CURV_Frame_RefugeBand", "CURV_Atrium_Shaft", "CURV_Roof_Parapet")
+# Narrow members: light is stored per vertex (see vertex_bake); the atlas is only the intermediate.
+VERTEX_BAKED_PREFIXES = ("CURV_Frame_Members",)
 # Relative texel weight: 1 = full density, slabs and core lower
 WEIGHT = [
+    # The runtime does not apply the bake to glass or the dark louvre band (bake.ts), so they get almost no
+    # texel space. They still occlude their neighbours. This leaves atlas A to the narrow frame members.
+    ("CURV_Atrium_Shaft", 0.01),
+    ("CURV_Frame_RefugeBand", 0.02),
     ("CURV_Atrium_Floor", 0.35),   # slab interior, mostly hidden: little texel space
     ("CURV_Core_N", 0.6),
-    ("CURV_Roof_Parapet", 0.6),
+    ("CURV_Roof_Parapet", 0.3),
     ("CURV_Podium_Ramp", 0.8),
 ]
 # Material the runtime expects for each object (names are keys in web/src/tower.ts)
@@ -261,6 +268,59 @@ def fill_uncovered(rgb, iters=96):
     return rgb, float(cov.mean())
 
 
+def vertex_bake(o, rgb, radius=5.0):
+    """Low-frequency light for the narrow frame members, stored per vertex as the attribute _BAKE (AO, sky, ground).
+
+    A lightmap gives each member face a few texels, and overlapping boxes bake black there, so it renders as
+    blotches. Instead: sample the atlas at each face centre, drop buried faces, and average over nearby faces
+    that point the same way (area weighted, Gaussian falloff). `rgb` is linear, top row first."""
+    me = o.data
+    res = rgb.shape[0]
+    uv = me.uv_layers["Lightmap"].data
+    mw = o.matrix_world
+    nrm = mw.to_3x3().normalized()
+    centres, normals, values, weights = [], [], [], []
+    for p in me.polygons:
+        us = [uv[li].uv for li in p.loop_indices]
+        u = sum(x[0] for x in us) / len(us)
+        v = sum(x[1] for x in us) / len(us)
+        val = rgb[min(res - 1, max(0, int((1.0 - v) * res))), min(res - 1, max(0, int(u * res)))]
+        if val[1] + val[2] < 0.08:   # inside another box: never seen
+            continue
+        centres.append(mw @ p.center)
+        normals.append(nrm @ p.normal)
+        values.append(val)
+        weights.append(p.area)
+    tree = KDTree(len(centres))
+    for i, c in enumerate(centres):
+        tree.insert(c, i)
+    tree.balance()
+    normals = np.array(normals, np.float32)
+    values = np.array(values, np.float32)
+    weights = np.array(weights, np.float32)
+    out = np.tile(np.array([1.0, 0.5, 0.5], np.float32), (len(me.vertices), 1))   # neutral
+    vn = [nrm @ n.vector for n in me.vertex_normals]
+    cache = {}
+    for vi, vert in enumerate(me.vertices):
+        co = mw @ vert.co
+        n = vn[vi]
+        key = (round(co.x, 1), round(co.y, 1), round(co.z, 1), round(n.x, 1), round(n.y, 1), round(n.z, 1))
+        if key not in cache:
+            hits = tree.find_range(co, radius)
+            if hits:
+                idx = np.array([h[1] for h in hits])
+                d = np.array([h[2] for h in hits], np.float32)
+                facing = np.clip(normals[idx] @ np.array(n, np.float32), 0.0, 1.0) + 0.02
+                w = weights[idx] * np.exp(-(d / (0.5 * radius)) ** 2) * facing
+                cache[key] = (values[idx] * w[:, None]).sum(0) / max(float(w.sum()), 1e-9)
+            else:
+                cache[key] = out[vi]
+        out[vi] = cache[key]
+    attr = me.attributes.new("_BAKE", "FLOAT_VECTOR", "POINT")
+    attr.data.foreach_set("vector", out.ravel())
+    print(f"vertex bake {o.name}: {len(centres)} lit faces, mean {out.mean(0).round(3)}, sd {out.std(0).round(3)}")
+
+
 def main():
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -339,6 +399,9 @@ def main():
         raw_cov = float((rgb.sum(-1) > 0.0).mean())
         rgb, filled_cov = fill_uncovered(rgb)
         print(f"atlas {label}: baked coverage {raw_cov:.3f}, after fill {filled_cov:.3f}")
+        for o in objs:
+            if o.name.startswith(VERTEX_BAKED_PREFIXES) and group_of(o.name) == label:
+                vertex_bake(o, rgb)
         enc = np.round(np.power(rgb, 1.0 / 2.2) * 255.0).astype(np.uint8)
         path = os.path.join(args.out_dir, f"atlas_{label.lower()}_{res}.rgb")
         enc.tofile(path)
@@ -357,7 +420,7 @@ def main():
 
     select_only(objs)
     bpy.ops.export_scene.gltf(filepath=args.tmp_glb, export_format="GLB", use_selection=True,
-                              export_texcoords=True, export_normals=True, export_materials="EXPORT",
+                              export_texcoords=True, export_normals=True, export_attributes=True, export_materials="EXPORT",
                               export_draco_mesh_compression_enable=False, export_apply=False,
                               export_cameras=False, export_lights=False)
     print("exported", args.tmp_glb)
