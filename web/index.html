@@ -13,7 +13,10 @@
   (function () {
     try {
       var c = new AbortController();
-      var p = fetch('./models/curv.glb', { signal: c.signal });
+      // same choice as bake.ts / fx.ts: the lightmap model unless ?fx=none or ?fx=-bake
+      var t = (new URLSearchParams(location.search).get('fx') || '').toLowerCase().split(',');
+      var lm = (t.indexOf('none') < 0 && t.indexOf('-bake') < 0) || t.indexOf('bake') >= 0;
+      var p = fetch(lm ? './models/curv_lm.glb' : './models/curv.glb', { signal: c.signal });
       p.catch(function () {});
       window.__curvGlb = { p: p, abort: function () { c.abort(); } };
       performance.mark('curv:glb-fetch-start');

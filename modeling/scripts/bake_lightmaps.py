@@ -235,6 +235,32 @@ def image_array(img):
     return px.reshape(h, w, 4)[:, :, 0].copy()  # grayscale bakes: take R
 
 
+def fill_uncovered(rgb, iters=96):
+    """Push-pull style fill: texels the bake did not reach take the average of baked neighbours, so bilinear
+    filtering at narrow islands does not mix in black. Coverage is any channel above 0."""
+    cov = rgb.sum(-1) > 0.0
+    rgb = rgb * cov[..., None]
+    for _ in range(iters):
+        if cov.all():
+            break
+        P = np.pad(rgb, ((1, 1), (1, 1), (0, 0)))
+        C = np.pad(cov.astype(np.float32), 1)
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(cov.shape, np.float32)
+        for dy in (0, 1, 2):
+            for dx in (0, 1, 2):
+                if dy == 1 and dx == 1:
+                    continue
+                acc += P[dy:dy + cov.shape[0], dx:dx + cov.shape[1]]
+                cnt += C[dy:dy + cov.shape[0], dx:dx + cov.shape[1]]
+        new = (~cov) & (cnt > 0)
+        if not new.any():
+            break
+        rgb[new] = acc[new] / cnt[new][:, None]
+        cov = cov | new
+    return rgb, float(cov.mean())
+
+
 def main():
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -310,15 +336,21 @@ def main():
                 a = np.ones((res, res), dtype=np.float32)
             chans.append(np.clip(a / ALBEDO, 0.0, 1.0))
         rgb = np.stack(chans, axis=-1)[::-1]  # Blender row 0 is the bottom: flip to top-first
+        raw_cov = float((rgb.sum(-1) > 0.0).mean())
+        rgb, filled_cov = fill_uncovered(rgb)
+        print(f"atlas {label}: baked coverage {raw_cov:.3f}, after fill {filled_cov:.3f}")
         enc = np.round(np.power(rgb, 1.0 / 2.2) * 255.0).astype(np.uint8)
         path = os.path.join(args.out_dir, f"atlas_{label.lower()}_{res}.rgb")
         enc.tofile(path)
-        cov = float((np.abs(rgb).sum(-1) > 0.0).mean())
-        print(f"atlas {label} {res}px: {path} coverage {cov:.3f} means {rgb.reshape(-1,3).mean(0).round(3)}")
+        print(f"atlas {label} {res}px: {path} means {rgb.reshape(-1,3).mean(0).round(3)}")
 
     # ---- final materials, no images, names the runtime keys on
+    # drop the imported CURV_* materials first, otherwise the new ones are exported as CURV_*.001
     for o in objs:
         o.data.materials.clear()
+    for m in list(bpy.data.materials):
+        bpy.data.materials.remove(m)
+    for o in objs:
         mat = bpy.data.materials.new(material_name_of(o.name))
         mat.use_nodes = True
         o.data.materials.append(mat)

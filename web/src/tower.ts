@@ -9,6 +9,7 @@ import { fx } from './fx';
 import { slabY, TOWER_PARAMS } from './towerParams';
 import { TowerShadow } from './towershadow';
 import { GLAZING_DECL, GLAZING_MAP, GLAZING_REFLECT, GLAZING_ROOM } from './glazing';
+import { applyBake, bakeModelUrl } from './bake';
 
 export interface Tower {
   group: Group;
@@ -22,7 +23,6 @@ export interface Tower {
   setReflection(sky: Texture, city: Texture | null, mix: number, intensity: number): void;
 }
 
-const GLB_URL = `${import.meta.env.BASE_URL}models/curv.glb`;
 const DRACO_PATH = `${import.meta.env.BASE_URL}draco/`;
 
 // One decoder for the page: disposing it immediately after a load aborts the
@@ -42,7 +42,7 @@ function takePrefetch(): Promise<Response> | null {
 /** Download with byte progress. Reads the body stream so progress is real, not interpolated. */
 async function download(onProgress: (f: number) => void, signal: AbortSignal | undefined, early: Promise<Response> | null): Promise<ArrayBuffer> {
   let res: Response;
-  try { res = early ? await early : await fetch(GLB_URL, { signal }); } catch (e) { if (signal?.aborted) throw e; res = await fetch(GLB_URL, { signal }); }
+  try { res = early ? await early : await fetch(bakeModelUrl(), { signal }); } catch (e) { if (signal?.aborted) throw e; res = await fetch(bakeModelUrl(), { signal }); }
   if (!res.ok) throw new Error(`curv.glb ${res.status}`);
   const total = Number(res.headers.get('content-length')) || 0;
   if (!res.body) { const b = await res.arrayBuffer(); onProgress(1); return b; }
@@ -366,6 +366,7 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
     CURV_Glass: glass,
   };
   for (const [k, v] of Object.entries(mats)) v.name = k;
+  applyBake(mats);   // V8: baked AO/sky/ground on indirect light (no-op with ?fx=none)
 
   const fitted = fx('fitshadow') ? new TowerShadow(matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600 ? 1024 : 3072) : null;
   if (fitted) for (const m of Object.values(mats)) fitted.patch(m);
