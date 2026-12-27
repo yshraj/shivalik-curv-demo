@@ -312,6 +312,8 @@ function applyTod(t: number) {
   sky.set(sunDir, st);
   envFloorMat.color.copy(st.hemiGround).lerp(st.fog, 0.35);
   tower?.setNight(st.glow, st.washInt, st.facadeWash);
+  // golden: a low sun before night takes over
+  tower?.setSun(renderer, sunDir, Math.min(1, Math.max(0, (30 - st.sunEl) / 22)) * (1 - st.night));
   ctx?.setNight(st.glow, st.lamp);
   bloom.strength = st.bloom;
   if (gtao) gtao.blendIntensity = st.aoInt;
@@ -508,7 +510,7 @@ async function run() {
       tower = t;
       P('architecture', 1);
       if (t.group.parent !== scene) scene.add(t.group);
-      t.setNight(st.glow, st.washInt, st.facadeWash);
+      applyTod(todCur); // lights the glazing and draws the fitted shadow before the first compile
       if (envRT && fx('probe')) t.setReflection(envRT.texture, null, 0, st.envInt * st.glassEnv); // before compile
       diag.ready = true; diag.phase = 'subject';
       mark('tower-in-scene');

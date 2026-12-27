@@ -1,5 +1,5 @@
 import {
-  Color, Group, Material, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, ShaderChunk, Texture,
+  Color, Group, Material, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, ShaderChunk, Texture, Vector3, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -7,6 +7,8 @@ import { TOWER } from './config';
 import { mark } from './perf';
 import { fx } from './fx';
 import { slabY, TOWER_PARAMS } from './towerParams';
+import { TowerShadow } from './towershadow';
+import { GLAZING_DECL, GLAZING_MAP, GLAZING_REFLECT, GLAZING_ROOM } from './glazing';
 
 export interface Tower {
   group: Group;
@@ -14,6 +16,8 @@ export interface Tower {
   /** 0.15 at rest, up to 0.45 during the scroll reveal. Brightens rooms; the glass never becomes transparent. */
   setInteriorMix(v: number): void;
   setNight(glow: number, wash: number, washColor: Color): void;
+  /** Sun direction (towards the sun) and how golden the light is (0..1): glazing tint and the fitted shadow. */
+  setSun(renderer: WebGLRenderer, dir: Vector3, gold: number): void;
   /** Sky and city reflection maps for the glass, and how far to blend towards the city one (0..1). */
   setReflection(sky: Texture, city: Texture | null, mix: number, intensity: number): void;
 }
@@ -116,6 +120,8 @@ function build(root: Group): Tower {
     uWashCol: { value: new Color('#ffe7c6') },
     uProbe: { value: null as Texture | null },
     uProbeMix: { value: 0 },
+    uSunW: { value: new Vector3(0, 1, 0) },
+    uGold: { value: 0 },
   };
   const F2F = TOWER.floorToFloor.toFixed(3);
   const CX = TOWER.cx.toFixed(2), CZ = TOWER.cz.toFixed(2);
@@ -180,6 +186,7 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
     ior: 1.8, specularIntensity: 1, specularColor: new Color(fx('panes') ? '#d3dde8' : '#c4d6ea'),
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   });
+  const glazing = fx('glazing');
   const panes = fx('panes'), blinds = fx('blinds'), lobby = fx('lobby'), probe = fx('probe'), facade = fx('facade');
   const GROUND = TOWER_PARAMS.groundHeight.toFixed(3);
   glass.onBeforeCompile = (sh) => {
@@ -189,10 +196,11 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
       sh.uniforms.uProbeMix = u.uProbeMix;
     }
     sh.uniforms.uInteriorMix = u.uInteriorMix;
+    if (glazing) { sh.uniforms.uSunW = u.uSunW; sh.uniforms.uGold = u.uGold; }
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform float uGlow; uniform float uInteriorMix;${COMMON}${facade ? `
-float cvVn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}`)
+float cvVn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}${glazing ? GLAZING_DECL : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 // Declared at main() scope on purpose: the roughness and emissive chunks below reuse them.
 float cvAng = atan(vWPos.z - (${CZ}), vWPos.x - (${CX}));
@@ -224,7 +232,8 @@ diffuseColor.rgb *= 1.0 + (h21(vec2(cvPane, cvFl + 17.0)) - 0.5) * 0.16 * (1.0 -
   float head = ${F2F} - 0.45;
   cvBlind = smoothstep(head - drop - 0.02, head - drop + 0.02, cvLv) * step(0.01, drop) * (1.0 - cvSpan) * (1.0 - cvLines);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.22, 0.24), cvBlind * 0.6);
-}` : ''}`)
+}` : ''}${glazing ? GLAZING_MAP(F2F) : ''}`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>${glazing ? GLAZING_REFLECT : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.4, cvSpan);
 roughnessFactor = mix(roughnessFactor, 0.55, cvLines);${panes ? `
@@ -288,8 +297,9 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
   vec3 room = tint * surf * (lights * lc + 0.035 * uGlow)            // artificial light + faint base glow
             + tint * surf * 0.35 * uInteriorMix                        // daylight from the far side, scroll reveal lifts it
             + vec3(1.0, 0.9, 0.76) * surf * day;
+${glazing ? GLAZING_ROOM : ''}
   // a drawn blind hides the room and glows softly when the room is lit
-  room = mix(room, vec3(0.5, 0.47, 0.42) * (lights * 0.55 * lc + 0.05 * uInteriorMix), cvBlind);
+  room = mix(room, vec3(0.5, 0.47, 0.42) * (lights * 0.55 * lc + 0.05 * uInteriorMix${glazing ? ' + 0.22 * cvSlat * (1.0 - uGlow)' : ''}), cvBlind);
 
   // Schlick Fresnel: what is not reflected is what the room contributes
   vec3 nv3 = normalize(cameraPosition - vWPos);
@@ -306,7 +316,9 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
     float hgt = smoothstep(6.0, 105.0, vWPos.y);
     float wash = (0.08 + 0.5 * hgt) * (0.35 + 0.65 * fres) * (1.0 - cvLines) * (1.0 - cvSpan);
     skyR = mix(vec3(dot(skyR, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.95, 1.0), skyR, 0.4);   // silvery, not saturated
-    skyR /= 1.0 + 1.6 * dot(skyR, vec3(0.2126, 0.7152, 0.0722));   // bright warm skies must not whiten the glass
+    skyR /= 1.0 + 1.6 * dot(skyR, vec3(0.2126, 0.7152, 0.0722));   // bright warm skies must not whiten the glass${glazing ? `
+    skyR *= cvTint;
+    wash *= 1.0 - 0.45 * uGold;` : ''}
     totalEmissiveRadiance += skyR * wash * (1.0 - cvBlind * 0.6);
   }` : ''}
 }`);
@@ -321,7 +333,7 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
       } else console.warn('glass probe: envmap shader chunk changed, using the sky reflection');
     }
   };
-  glass.customProgramCacheKey = () => `curv-glass-${+panes}${+blinds}${+lobby}${+probe}${+facade}`;
+  glass.customProgramCacheKey = () => `curv-glass-${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
   if (fx('band')) {
@@ -355,6 +367,9 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
   };
   for (const [k, v] of Object.entries(mats)) v.name = k;
 
+  const fitted = fx('fitshadow') ? new TowerShadow(matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600 ? 1024 : 3072) : null;
+  if (fitted) for (const m of Object.values(mats)) fitted.patch(m);
+
   const group = new Group();
   group.name = 'CURV';
   const nodes: Object3D[] = [];
@@ -381,6 +396,11 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
       u.uGlow.value = glow;
       u.uWash.value = wash;
       u.uWashCol.value.copy(washColor);
+    },
+    setSun(renderer: WebGLRenderer, dir: Vector3, gold: number) {
+      u.uSunW.value.copy(dir);
+      u.uGold.value = gold;
+      fitted?.update(renderer, group, dir);
     },
     setReflection(sky: Texture, city: Texture | null, mix: number, intensity: number) {
       // Without an explicit envMap three uses scene.environment and ignores material.envMapIntensity.
