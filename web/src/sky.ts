@@ -324,7 +324,8 @@ void main(){
                // distance to the far plane along dir
     vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 3800.0, th + 0.04, sd);
     float hzF = 1.0 - exp(-tF / 9000.0);
-    vec3 cF = mix(uCloudShade, uCloudLit, fa.y) + uSunColor * (fa.z * 1.2 + fa.w * fa.x * 0.10);
+    float lining = 1.0 - 0.9 * night;                     // around the moon the thin-edge term draws bright outlines
+    vec3 cF = mix(uCloudShade, uCloudLit, fa.y) + uSunColor * (fa.z * 1.2 * lining + fa.w * fa.x * 0.10);
     cF = mix(cF, uHaze, 0.35 + 0.6 * hzF);
     float aF = fa.x * fadeH * (1.0 - 0.5 * hzF) * 0.75;
     col = mix(col, cF, aF);
@@ -337,7 +338,7 @@ void main(){
     // low sun: cream lit faces against mauve bases, or the golden-hour sky washes to one flat white
     float gold = low * (1.0 - night) * smoothstep(-0.02, 0.06, uSunDir.y);
     cN *= mix(vec3(1.0), mix(vec3(0.74, 0.62, 0.72), vec3(1.04, 0.90, 0.70), smoothstep(0.25, 0.9, na.y)), gold);
-    cN += uSunColor * (na.z * 1.4 + na.w * na.x * 0.12);
+    cN += uSunColor * (na.z * 1.4 * lining + na.w * na.x * 0.12);
     cN += uHorizon * 0.10 * (1.0 - na.y);                  // bounce from the lit city and ground
     cN *= mix(0.78, 1.0, smoothstep(0.03, 0.35, h));       // darker bases towards the horizon
     cN = mix(cN, uHaze, hzN * 0.85);
