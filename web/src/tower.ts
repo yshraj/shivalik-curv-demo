@@ -141,8 +141,8 @@ function build(root: Group): Tower {
   float m1 = cvVnF(vWPos.xz * 0.9 + vWPos.y * 0.35), m2 = cvVnF(vWPos.xz * 3.3 + vWPos.y * 1.3 + 7.0);
   float st = cvVnF(vec2((vWPos.x + vWPos.z) * 1.7, vWPos.y * 0.07));
   float dirt = 1.0 - smoothstep(0.0, 26.0, vWPos.y);
-  diffuseColor.rgb *= 0.84 + 0.2 * m1 + 0.1 * m2;
-  diffuseColor.rgb *= 1.0 - 0.15 * smoothstep(0.5, 0.9, st) - 0.14 * dirt * (0.4 + 0.6 * m2);
+  diffuseColor.rgb *= 0.92 + 0.09 * m1 + 0.05 * m2;
+  diffuseColor.rgb *= 1.0 - 0.07 * smoothstep(0.5, 0.9, st) - 0.08 * dirt * (0.4 + 0.6 * m2);
 }` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${fx('facade') ? `
 roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9) - 0.5) * 0.22, 0.2, 1.0);` : ''}`)
@@ -304,7 +304,7 @@ roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines
     vec3 nUp = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);
     vec3 skyR = getIBLRadiance(vdW, nUp, 0.32);
     float hgt = smoothstep(6.0, 105.0, vWPos.y);
-    float wash = (0.10 + 0.85 * hgt) * (0.35 + 0.65 * fres) * (1.0 - cvLines) * (1.0 - cvSpan);
+    float wash = (0.08 + 0.5 * hgt) * (0.35 + 0.65 * fres) * (1.0 - cvLines) * (1.0 - cvSpan);
     skyR = mix(vec3(dot(skyR, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.95, 1.0), skyR, 0.4);   // silvery, not saturated
     skyR /= 1.0 + 1.6 * dot(skyR, vec3(0.2126, 0.7152, 0.0722));   // bright warm skies must not whiten the glass
     totalEmissiveRadiance += skyR * wash * (1.0 - cvBlind * 0.6);

@@ -665,6 +665,7 @@ function tick(now: number) {
     const facing = p.z < 1 ? 1 : 0;
     shaftPass.uniforms.uSun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
     shaftPass.uniforms.uStr.value = facing * (0.04 + 0.26 * (1 - Math.min(1, Math.max(0, (sunDir.y - 0.12) / 0.5)))) * (1 - st.night) * (sunDir.y > -0.02 ? 1 : 0);
+    shaftPass.enabled = shaftPass.uniforms.uStr.value > 0.002;
   }
   composer.render();
 
