@@ -1,10 +1,11 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute,
-  Group, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
-  Quaternion, Vector3,
+  Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial,
+  PlaneGeometry, Quaternion, RGBADepthPacking, Vector3, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng } from './ground';
+import { fx } from './fx';
 import { NODES, OCC, ROADS, occAt, offsetPolyline, polylineNormals, trimPolyline, type Road, type Vec2 } from './site/network';
 
 /**
@@ -80,6 +81,135 @@ function beamGeometry() {
   for (let i = 0; i < uv.count; i++) { const f = (1 - uv.getX(i)) * 0.9; col[i * 3] = f; col[i * 3 + 1] = f * 0.92; col[i * 3 + 2] = f * 0.78; }
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
   return g;
+}
+
+
+// ---------------------------------------------------------------------------
+// V8 fleet: one merged geometry, one draw call per mesh, many vehicle types.
+//
+// Every vehicle shares the same 154-triangle body mesh (hull and greenhouse are unit boxes, four wheels,
+// a flat contact patch). Per instance, four vec4 attributes give the real dimensions in metres, and
+// the vertex shader morphs the unit parts into the chosen type: hatchback, sedan, SUV, bus, auto
+// rickshaw, two-wheeler or small truck. Wheel count comes from track widths (a zero track hides the
+// right-hand wheel, so a motorcycle keeps one wheel per axle). The shadow pass uses the same morph,
+// so a bus casts a bus-shaped shadow. Triangle cost is the same for every type, so the phone budget
+// depends only on the number of vehicles.
+// ---------------------------------------------------------------------------
+
+interface Kind {
+  w: number; L: [number, number]; W: number; wb: number; hb: number; ht: number;
+  /** greenhouse fore-aft extent as fractions of length, its top height (m) and width (fraction of W) */
+  cab: [number, number]; cabH: number; cw: number;
+  /** glass sides (1) or body-paint sides (0) on the greenhouse */
+  glass: number; wr: number;
+  /** track half-widths as multiples of W/2 (0 = single wheel on that axle) */
+  ft: number; rt: number;
+  /** desired-speed multiplier */
+  vmul: number; paint: string[];
+  /** roof taper (0 = square-cut bus and truck boxes, 1 = sloped car greenhouse) */
+  taper: number;
+}
+const CAR_PAINT = ['#f4f4f1', '#f4f4f1', '#f4f4f1', '#dcdde0', '#a7abb1', '#5b6068', '#1d2025', '#7a1f23', '#23447f', '#b9a98a', '#3c5b4c', '#c96b2c', '#7a6b52', '#2d3a4a'];
+/** Vehicle mix by share of spawns. Real proportions for Gujarat city traffic: two-wheelers and
+ *  autos dominate, then hatchbacks and sedans, with buses and trucks rare. */
+const KINDS: Kind[] = [
+  { w: 0.24, L: [3.5, 3.8], W: 1.62, wb: 2.4, hb: 0.22, ht: 0.8, cab: [-0.46, 0.2], cabH: 1.45, cw: 0.86, glass: 1, wr: 0.31, ft: 0.9, rt: 0.9, vmul: 1.0, paint: CAR_PAINT, taper: 1 },
+  { w: 0.18, L: [4.4, 4.6], W: 1.72, wb: 2.6, hb: 0.24, ht: 0.84, cab: [-0.34, 0.18], cabH: 1.46, cw: 0.86, glass: 1, wr: 0.32, ft: 0.9, rt: 0.9, vmul: 1.0, paint: CAR_PAINT, taper: 1 },
+  { w: 0.1, L: [4.5, 4.75], W: 1.86, wb: 2.7, hb: 0.28, ht: 0.92, cab: [-0.46, 0.2], cabH: 1.8, cw: 0.9, glass: 1, wr: 0.36, ft: 0.9, rt: 0.9, vmul: 0.98, paint: CAR_PAINT, taper: 1 },
+  { w: 0.14, L: [2.6, 2.8], W: 1.35, wb: 1.6, hb: 0.3, ht: 0.72, cab: [-0.4, 0.15], cabH: 1.85, cw: 0.82, glass: 1, wr: 0.28, ft: 0, rt: 0.95, vmul: 0.82, paint: ['#f2c530', '#f2c530', '#f2c530', '#3f9a57', '#f1f1ee'], taper: 1 },
+  { w: 0.26, L: [1.85, 2.05], W: 0.36, wb: 1.3, hb: 0.3, ht: 0.62, cab: [-0.25, 0.08], cabH: 1.35, cw: 0.8, glass: 0, wr: 0.31, ft: 0, rt: 0, vmul: 1.05, paint: ['#1d1f23', '#8f1d1d', '#2a3e6e', '#c9c9c4', '#e6e0cf', '#c85a1f', '#3b6b3a', '#f1f1ee'], taper: 1 },
+  { w: 0.03, L: [11, 12], W: 2.5, wb: 5.6, hb: 0.32, ht: 1.5, cab: [-0.47, 0.46], cabH: 3.2, cw: 0.96, glass: 1, wr: 0.5, ft: 0.9, rt: 0.9, vmul: 0.8, paint: ['#e8482a', '#e8482a', '#f2f2ef', '#2a6fb0'], taper: 0 },
+  { w: 0.05, L: [5.2, 5.8], W: 2.0, wb: 3.4, hb: 0.36, ht: 1.15, cab: [-0.5, 0.42], cabH: 2.55, cw: 0.96, glass: 0, wr: 0.45, ft: 0.9, rt: 0.9, vmul: 0.8, paint: ['#f1f1ee', '#2e5ea8', '#e0e0dc', '#c46f2b'], taper: 0 },
+];
+const FLEET_SHADER_DECL = /* glsl */`
+attribute float aPart; attribute vec2 aW;
+attribute vec4 aDim; attribute vec4 aCab; attribute vec4 aAx; attribute vec4 aTr;
+vec3 curvFleet(vec3 p) {
+  // aPart: 0 hull, 1 greenhouse, 2 wheel (aW = axle, side), 3 contact patch
+  if (aPart < 0.5) return vec3(p.x * aDim.x, mix(aDim.z, aDim.w, p.y + 0.5), p.z * aDim.y);
+  if (aPart < 1.5) {
+    // the roof is 12 % shorter at each end and 14 % narrower than the base: windscreen and rear slopes
+    float tp = step(0.0, p.y) * aTr.w;
+    float ins = tp * 0.12 * (aCab.y - aCab.x);
+    return vec3(mix(aCab.x + ins, aCab.y - ins, p.x + 0.5), mix(aDim.w - 0.02, aCab.z, p.y + 0.5), p.z * aCab.w * (1.0 - 0.14 * tp));
+  }
+  if (aPart < 2.5) {
+    float ax = aW.x > 0.5 ? aAx.x : aAx.y;
+    float tr = aW.x > 0.5 ? aTr.x : aTr.y;
+    float s = aAx.z / 0.34;
+    if (aW.y > 0.0 && tr < 0.01) s = 0.0;
+    return vec3(ax, aAx.z, aW.y * tr) + p * s;
+  }
+  return vec3(p.x * aDim.x * 0.92, 0.0, p.z * aDim.y * 0.92);
+}
+vec3 curvLamp(vec3 p) { return vec3(p.x * aDim.x / 4.4, p.y + aDim.w - 0.93, p.z * aDim.y / 1.82); }
+vec3 curvBeam(vec3 p) { return vec3(p.x + aDim.x * 0.5 - 2.2, p.y, p.z); }
+`;
+/** Fleet lights: four flat quads on the body ends (8 triangles against 48 for the V7 boxes). */
+function fleetLightsGeometry() {
+  const parts: BufferGeometry[] = [];
+  // tail colour is dimmed so the night multiplier (up to ~3x) stays red rather than clipping to amber
+  const head: [number, number, number] = lin('#fff2d8'), tail: [number, number, number] = [0.3, 0.0, 0.0];
+  for (const z of [0.62, -0.62]) {
+    parts.push(paint(new PlaneGeometry(0.2, 0.14).rotateY(Math.PI / 2).translate(2.23, 0.72, z), () => head));
+    parts.push(paint(new PlaneGeometry(0.2, 0.14).rotateY(-Math.PI / 2).translate(-2.23, 0.76, z), () => tail));
+  }
+  const m = mergeGeometries(parts, false)!;
+  parts.forEach((p) => p.dispose());
+  return m;
+}
+function fleetGeometry(): BufferGeometry {
+  const tag = (g: BufferGeometry, part: number, axle = 0, side = 0) => {
+    const n = g.attributes.position.count;
+    g.setAttribute('aPart', new Float32BufferAttribute(new Float32Array(n).fill(part), 1));
+    const w = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { w[2 * i] = axle; w[2 * i + 1] = side; }
+    g.setAttribute('aW', new Float32BufferAttribute(w, 2));
+    return g;
+  };
+  const white: [number, number, number] = [1, 1, 1], glass = lin('#2a3846'), wheel = lin('#15161a'), dark = lin('#0b0c0e');
+  const parts: BufferGeometry[] = [
+    tag(paint(new BoxGeometry(1, 1, 1), () => white), 0),
+    tag(paint(new BoxGeometry(1, 1, 1), (_nx, ny) => (ny > 0.6 ? white : glass)), 1),
+  ];
+  // wheels: radius 0.34 about the origin; the shader places them (axle x, side track, radius)
+  for (const [axle, side] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
+    parts.push(tag(paint(new CylinderGeometry(0.34, 0.34, 0.24, 8).rotateX(Math.PI / 2), () => wheel), 2, axle, side));
+  }
+  parts.push(tag(paint(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), () => dark), 3));
+  const m = mergeGeometries(parts, false)!;
+  parts.forEach((p) => p.dispose());
+  return m;
+}
+/** Per-instance vehicle parameters, four vec4 streams (see FLEET_SHADER_DECL). */
+function fleetInstanceData(n: number, kinds: Uint8Array, L: Float32Array, W: Float32Array) {
+  const dim = new Float32Array(n * 4), cab = new Float32Array(n * 4), ax = new Float32Array(n * 4), tr = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const k = KINDS[kinds[i]], len = L[i], w = W[i];
+    dim.set([len, w, k.hb, k.ht], i * 4);
+    cab.set([k.cab[0] * len, k.cab[1] * len, k.cabH, k.cw * w], i * 4);
+    ax.set([k.wb / 2, -k.wb / 2, k.wr, 0], i * 4);
+    tr.set([k.ft * w / 2, k.rt * w / 2, k.glass, k.taper], i * 4);
+  }
+  return { dim, cab, ax, tr };
+}
+/** Injects the morph into a built-in material: body and shadow use the full vehicle shape. */
+function morphVertex(kind: 'body' | 'lamp' | 'beam') {
+  return (shader: WebGLProgramParametersWithUniforms) => {
+    const fn = kind === 'body' ? 'curvFleet(position)' : kind === 'lamp' ? 'curvLamp(position)' : 'curvBeam(position)';
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${FLEET_SHADER_DECL}`);
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = ${fn};`);
+    if (kind === 'body') {
+      // greenhouses without glass take the paint colour, so trucks and autos are not dark glass boxes
+      shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_INSTANCING_COLOR
+// greenhouse: painted roof and painted sides (no glass) take the paint; glass stays its own dark tint;
+// wheels and the contact patch keep their own colour
+if (aPart > 0.5 && aPart < 1.5) vColor.rgb = (aTr.z < 0.5 || color.r > 0.5) ? instanceColor.rgb : color.rgb;
+if (aPart > 1.5) vColor.rgb = color.rgb;
+#endif`);
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -334,6 +464,8 @@ interface Car {
   conn: Connector | null; cs: number;
   plan: number; // next lane id chosen on entering the current lane
   body: [number, number, number]; color: number; stopped: number; ghost: boolean; respawns?: number; geoHold?: number; why?: string; guardBy?: number; guardT?: number; backed?: number; reverse?: number;
+  /** V8 fleet: vehicle kind (index into KINDS, -1 for the V7 unit car), width, paint, own IDM headway and comfort decel */
+  kind: number; w: number; hex: string; T: number; a: number;
 }
 const PAINT = ['#f1f1ee', '#f1f1ee', '#f1f1ee', '#ececea', '#e4e5e7', '#c4c7cc', '#a9adb3', '#8e9399', '#2b2e33', '#1c1e22', '#7d1f22', '#2e4f8f', '#cfc3a6', '#5d6b5a'];
 /** body scale [length, height, width] of unit car (4.4 x 1.5 x 1.82 m) */
@@ -351,7 +483,7 @@ export interface Traffic {
   /** cars recycled out of a far gridlock so far (see step) */
   readonly recycledStuck: number;
   /** Validation snapshot: car centres and headings, plus pairwise min gap on shared lanes. */
-  snapshot(): { x: number; z: number; h: number; len: number; lane: number; onConnector: boolean; respawns: number; s: number; v: number; from: number; plan: number; why: string }[];
+  snapshot(): { x: number; z: number; h: number; len: number; w: number; lane: number; onConnector: boolean; respawns: number; s: number; v: number; from: number; plan: number; why: string }[];
   graph: ReturnType<typeof buildLaneGraph>;
   dispose(): void;
 }
@@ -360,7 +492,8 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
   const R = rng(7823);
   const graph = buildLaneGraph(simRadius);
   const { lanes, connectors } = graph;
-  const target = mobile ? 70 : 150;
+  const FLEET = fx('fleet');
+  const target = FLEET ? (mobile ? 150 : 320) : (mobile ? 70 : 150);
 
   // ---- deterministic spawn: walk lanes, place cars at headway-respecting spacing ----
   const cars: Car[] = [];
@@ -374,20 +507,48 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
       const p = laneAt(l, s);
       const free = (occAt(p.x, p.z) & OCC.BUILDING) === 0 && (occAt(p.x, p.z) & OCC.CARRIAGEWAY) !== 0;
       if (free && R() < density * 40) {
-        const body = BODIES[Math.floor(R() * BODIES.length)];
-        cars.push({ lane: id, s, v: l.speed * (0.7 + R() * 0.3), v0: l.speed * (0.85 + R() * 0.25), len: 4.4 * body[0], conn: null, cs: 0, plan: -1, body, color: Math.floor(R() * PAINT.length), stopped: 0, ghost: false });
-        s += 4.4 * body[0] + IDM.s0 + l.speed * IDM.T + R() * 30;
+        if (!FLEET) {
+          const body = BODIES[Math.floor(R() * BODIES.length)];
+          const v = l.speed * (0.7 + R() * 0.3), v0 = l.speed * (0.85 + R() * 0.25), color = Math.floor(R() * PAINT.length);
+          cars.push({ lane: id, s, v, v0, len: 4.4 * body[0], conn: null, cs: 0, plan: -1, body, color, stopped: 0, ghost: false, kind: -1, w: 1.82 * body[2], hex: PAINT[color], T: IDM.T, a: IDM.a });
+          s += 4.4 * body[0] + IDM.s0 + l.speed * IDM.T + R() * 30;
+          continue;
+        }
+        // fleet: pick a kind by share, then its length, paint and driver (headway, comfort, speed)
+        let u = R(), kind = 0;
+        while (kind < KINDS.length - 1 && (u -= KINDS[kind].w) > 0) kind++;
+        if (kind >= 5 && l.road.width < 6) kind = 0;  // no buses or trucks on narrow lanes
+        const k = KINDS[kind];
+        const len = k.L[0] + R() * (k.L[1] - k.L[0]);
+        const hex = k.paint[Math.floor(R() * k.paint.length)];
+        const T = IDM.T * (0.85 + R() * 0.45), a = IDM.a * (0.8 + R() * 0.4);
+        const v0 = l.speed * k.vmul * (0.78 + R() * 0.4);
+        cars.push({ lane: id, s, v: v0 * (0.7 + R() * 0.3), v0, len, conn: null, cs: 0, plan: -1, body: [1, 1, 1], color: 0, stopped: 0, ghost: false, kind, w: k.W, hex, T, a });
+        s += len + IDM.s0 + l.speed * T + R() * 30;
       } else s += 8 + R() * 25;
     }
   }
-  const pickNext = (l: Lane) => (l.next.length ? l.next[Math.floor(R() * l.next.length)] : -1);
-  for (const c of cars) c.plan = pickNext(lanes[c.lane]);
+  const BIG = (c: Car) => c.kind >= 5;  // bus, truck: 2.5 m wide, need a road wider than a two-way single track
+  const pickNext = (l: Lane, big = false) => {
+    let cand = l.next;
+    if (big) { const wide = cand.filter((o) => lanes[o].road.width >= 6); if (wide.length) cand = wide; }
+    return cand.length ? cand[Math.floor(R() * cand.length)] : -1;
+  };
+  for (const c of cars) c.plan = pickNext(lanes[c.lane], BIG(c));
 
   // ---- meshes ----
   const group = new Group();
   group.name = 'Traffic_lanes';
   const n = cars.length;
-  const carGeo = carGeometry(), lightGeo = lightsGeometry(), beamGeo = beamGeometry();
+  const carGeo = FLEET ? fleetGeometry() : carGeometry(), lightGeo = FLEET ? fleetLightsGeometry() : lightsGeometry(), beamGeo = beamGeometry();
+  if (FLEET) {
+    // soft across the beam as well as along it (the V7 cone had hard side edges)
+    const cc = beamGeo.attributes.color, uv = beamGeo.attributes.uv;
+    for (let i = 0; i < cc.count; i++) {
+      const across = 1 - Math.pow(Math.abs(uv.getY(i) * 2 - 1), 2);
+      cc.setXYZ(i, cc.getX(i) * across, cc.getY(i) * across, cc.getZ(i) * across);
+    }
+  }
   const carMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.6, envMapIntensity: 1.25 });
   const lightMat = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   const beamMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false });
@@ -395,9 +556,28 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
   const lightMesh = new InstancedMesh(lightGeo, lightMat, n);
   const beamMesh = new InstancedMesh(beamGeo, beamMat, n);
   const col = new Color();
-  cars.forEach((c, i) => carMesh.setColorAt(i, col.set(PAINT[c.color])));
+  cars.forEach((c, i) => carMesh.setColorAt(i, col.set(c.hex)));
   if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
   carMesh.castShadow = true; carMesh.receiveShadow = true;
+  // V8 fleet: per-instance dimensions for the morph, and a shadow pass with the same shape
+  let depthMat: MeshDepthMaterial | null = null;
+  if (FLEET) {
+    const kinds = Uint8Array.from(cars, (c) => c.kind), L = Float32Array.from(cars, (c) => c.len), W = Float32Array.from(cars, (c) => c.w);
+    const d = fleetInstanceData(n, kinds, L, W);
+    const attr = (a: Float32Array) => new InstancedBufferAttribute(a, 4);
+    for (const g of [carGeo, lightGeo, beamGeo]) g.setAttribute('aDim', attr(d.dim));
+    carGeo.setAttribute('aCab', attr(d.cab)); carGeo.setAttribute('aAx', attr(d.ax)); carGeo.setAttribute('aTr', attr(d.tr));
+    carMat.onBeforeCompile = morphVertex('body');
+    carMat.customProgramCacheKey = () => 'curv-fleet-body';
+    lightMat.onBeforeCompile = morphVertex('lamp');
+    lightMat.customProgramCacheKey = () => 'curv-fleet-lamp';
+    beamMat.onBeforeCompile = morphVertex('beam');
+    beamMat.customProgramCacheKey = () => 'curv-fleet-beam';
+    depthMat = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+    depthMat.onBeforeCompile = morphVertex('body');
+    depthMat.customProgramCacheKey = () => 'curv-fleet-depth';
+    carMesh.customDepthMaterial = depthMat;
+  }
   for (const m of [carMesh, lightMesh, beamMesh]) m.frustumCulled = false;
   beamMesh.renderOrder = 5;
   beamMesh.visible = false;
@@ -454,7 +634,7 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
   // yields to any car whose body is in a narrow corridor in front of it, and never takes a step that
   // would make the two bodies overlap.
   const P: { x: number; z: number; h: number }[] = cars.map(() => ({ x: 0, z: 0, h: 0 }));
-  const GRID = 12;
+  const GRID = FLEET ? 16 : 12;
   const grid = new Map<number, number[]>();
   const gk = (x: number, z: number) => (Math.floor(x / GRID) + 512) * 4096 + (Math.floor(z / GRID) + 512);
   function rebuildPoses() {
@@ -467,7 +647,7 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = grid.get((gx + a + 512) * 4096 + (gz + b + 512)); if (l) out.push(...l); }
     return out;
   }
-  const halfW = (c: Car) => 0.91 * c.body[2];
+  const halfW = (c: Car) => c.w / 2;
   /** Centre positions of car i along its own planned path, every 1 m for `look` metres. */
   const pathBuf: Vec2[] = Array.from({ length: 16 }, () => [0, 0] as Vec2);
   function pathAhead(c: Car, look: number): number {
@@ -538,7 +718,9 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
     return best;
   }
   function overlaps(a: { x: number; z: number; h: number }, ca: Car, b: { x: number; z: number; h: number }, cb: Car) {
-    if (Math.abs(a.x - b.x) > 7 || Math.abs(a.z - b.z) > 7) return false;
+    // cutoff: the two bounding circles (fleet vehicles reach 12 m; the V7 unit car keeps its 7 m)
+    const lim = FLEET ? (ca.len + cb.len) / 2 + (ca.w + cb.w) / 2 + 0.5 : 7;
+    if (Math.abs(a.x - b.x) > lim || Math.abs(a.z - b.z) > lim) return false;
     const ax: Vec2[] = [[Math.cos(a.h), Math.sin(a.h)], [-Math.sin(a.h), Math.cos(a.h)]];
     const bx: Vec2[] = [[Math.cos(b.h), Math.sin(b.h)], [-Math.sin(b.h), Math.cos(b.h)]];
     const ea = [ca.len / 2 + 0.1, halfW(ca) + 0.05], eb = [cb.len / 2 + 0.1, halfW(cb) + 0.05];
@@ -555,13 +737,13 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
   function respawn(i: number) {
     const c = cars[i];
     // only sources that start beyond 85% of the sim radius, i.e. outside what any camera key resolves
-    const srcs = lanes.filter((l) => l.source && l.len > 30 && Math.hypot(l.pts[0][0], l.pts[0][1]) > simRadius * 0.85);
+    const srcs = lanes.filter((l) => l.source && l.len > 30 && Math.hypot(l.pts[0][0], l.pts[0][1]) > simRadius * 0.85 && (!BIG(c) || l.road.width >= 6));
     for (let k = 0; k < 12; k++) {
       const l = srcs[Math.floor(R() * srcs.length)];
       if (!l) break;
       if (onLane[l.id].some((j) => cars[j].s < 25)) continue;
       if (near(l.pts[0][0], l.pts[0][1], nb).some((j) => j !== i && Math.hypot(P[j].x - l.pts[0][0], P[j].z - l.pts[0][1]) < 14)) continue;
-      c.respawns = (c.respawns ?? 0) + 1; c.lane = l.id; c.s = 2 + c.len / 2; c.v = l.speed * 0.8; c.conn = null; c.cs = 0; c.plan = pickNext(l); c.stopped = 0;
+      c.respawns = (c.respawns ?? 0) + 1; c.lane = l.id; c.s = 2 + c.len / 2; c.v = l.speed * 0.8; c.conn = null; c.cs = 0; c.plan = pickNext(l, BIG(c)); c.stopped = 0;
       for (const set of inNode.values()) set.delete(i);
       onLane[l.id].push(i); P[i] = pose(c);
       return true;
@@ -606,10 +788,10 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
     cars.forEach((c, i) => {
       const v0 = c.v0 * densityFactor * (c.conn ? 0.55 : 1);
       const ld = leader(i, 60);
-      const sStar = IDM.s0 + Math.max(0, c.v * IDM.T + (c.v * (c.v - ld.v)) / (2 * Math.sqrt(IDM.a * IDM.b)));
+      const sStar = IDM.s0 + Math.max(0, c.v * c.T + (c.v * (c.v - ld.v)) / (2 * Math.sqrt(c.a * IDM.b)));
       const free = 1 - Math.pow(c.v / Math.max(0.1, v0), IDM.delta);
       const inter = ld.gap === Infinity ? 0 : Math.pow(sStar / Math.max(0.1, ld.gap), 2);
-      acc[i] = Math.max(-8, IDM.a * (free - inter));
+      acc[i] = Math.max(-8, c.a * (free - inter));
     });
     cars.forEach((c, i) => {
       if ((c.reverse ?? 0) > 0) {
@@ -669,7 +851,7 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
       c.why = c.v >= 0.2 ? '' : ld.geo ? `geo:${(ld as { by?: number }).by}` : `lane:${ld.gap.toFixed(1)}`;
       if (c.conn) {
         c.cs += ds;
-        if (c.cs >= c.conn.len) { const o = c.cs - c.conn.len; c.lane = c.conn.to; c.s = o; c.conn = null; c.plan = pickNext(lanes[c.lane]); }
+        if (c.cs >= c.conn.len) { const o = c.cs - c.conn.len; c.lane = c.conn.to; c.s = o; c.conn = null; c.plan = pickNext(lanes[c.lane], BIG(c)); }
         return;
       }
       const wasIn = c.s + c.len / 2 > lanes[c.lane].stop + 0.05;
@@ -706,8 +888,8 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
       beamMat.opacity = lamp * 0.22;
       beamMesh.visible = lamp > 0.02;
     },
-    snapshot() { return cars.map((c) => { const p = pose(c); return { ...p, len: c.len, lane: c.conn ? c.conn.to : c.lane, onConnector: !!c.conn, respawns: c.respawns ?? 0, s: c.conn ? c.cs : c.s, v: c.v, from: c.conn ? c.conn.from : -1, plan: c.plan, why: c.why ?? '' }; }); },
-    dispose() { [carGeo, lightGeo, beamGeo, carMat, lightMat, beamMat].forEach((d) => d.dispose()); },
+    snapshot() { return cars.map((c) => { const p = pose(c); return { ...p, len: c.len, w: c.w, lane: c.conn ? c.conn.to : c.lane, onConnector: !!c.conn, respawns: c.respawns ?? 0, s: c.conn ? c.cs : c.s, v: c.v, from: c.conn ? c.conn.from : -1, plan: c.plan, why: c.why ?? '' }; }); },
+    dispose() { [carGeo, lightGeo, beamGeo, carMat, lightMat, beamMat, depthMat].forEach((d) => d?.dispose()); },
   };
 }
 
