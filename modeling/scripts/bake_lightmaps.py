@@ -1,0 +1,335 @@
+"""
+Bake the CURV tower's occlusion and indirect (bounce) lightmaps with Cycles. V8.
+
+Run headless, never against a live Blender session:
+
+  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+      --python modeling/scripts/bake_lightmaps.py -- \
+      --glb web/public/models/curv.glb --out-dir <scratch>/bake --tmp-glb <scratch>/bake/curv_lm_tmp.glb
+
+What it does (geometry is never edited; only a second UV layer is added):
+  1. Imports the SHIPPED curv.glb, the same file the browser loads for ?fx=none.
+  2. Smart-projects each mesh into one UV layer, scales each object's UVs by its weight (the detail frame keeps
+     density, hidden slab interiors take little texel space), and packs two atlases at fixed scale:
+       atlas A = frame, dark band, glass shaft, roof (detail)     default 2048 px
+       atlas B = slab, core, podium, sculpture (low detail)       default 1024 px
+  3. Bakes three signals, all with NO direct sun (the app has four times of day):
+       AO     Cycles AO bake, distance 3 m, not local-only             -> R, short-range contact darkening
+       SKY    white Lambertian, uniform white world (radiance 1)       -> G, sky visibility incl. interreflection
+       GROUND white Lambertian, world radiance 1 only below Z = 0      -> B, irradiance from the ground
+     A white Lambertian under uniform radiance 1 renders 1.0, so every channel is already 0..1.
+  4. Writes raw 8-bit RGB buffers, top row first (glTF orientation), gamma 2.2 encoded. Node converts them to WebP
+     (scripts/make_lm_glb.mjs). The runtime decodes with pow(x, 2.2) and samples TEXCOORD_1 with flipY off.
+  5. Recreates the nine CURV_* materials without images and exports an intermediate GLB to --tmp-glb.
+     make_lm_glb.mjs renames the single UV layer to TEXCOORD_1, Draco-compresses, and checks the result.
+"""
+import bpy
+import bmesh
+import math
+import sys
+import os
+import argparse
+import time
+
+import numpy as np
+from mathutils import Vector
+
+
+def parse_args():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    p = argparse.ArgumentParser()
+    p.add_argument("--glb", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--tmp-glb", required=True)
+    p.add_argument("--res-a", type=int, default=2048)
+    p.add_argument("--res-b", type=int, default=1024)
+    p.add_argument("--samples", type=int, default=256)
+    p.add_argument("--ao-samples", type=int, default=128)
+    p.add_argument("--ao-distance", type=float, default=3.0)
+    p.add_argument("--gap-px", type=float, default=12.0)
+    p.add_argument("--bake-margin-px", type=int, default=12)
+    p.add_argument("--device", default="GPU")
+    p.add_argument("--only", default="", help="comma list of object-name prefixes (testing only)")
+    p.add_argument("--passes", default="AO,SKY,GROUND")
+    return p.parse_args(argv)
+
+
+# Detail atlas A; everything else goes to the low-detail atlas B.
+GROUP_A_PREFIXES = ("CURV_Frame_Members", "CURV_Frame_RefugeBand", "CURV_Atrium_Shaft", "CURV_Roof_Parapet")
+# Relative texel weight: 1 = full density, slabs and core lower
+WEIGHT = [
+    ("CURV_Atrium_Floor", 0.35),   # slab interior, mostly hidden: little texel space
+    ("CURV_Core_N", 0.6),
+    ("CURV_Roof_Parapet", 0.6),
+    ("CURV_Podium_Ramp", 0.8),
+]
+# Material the runtime expects for each object (names are keys in web/src/tower.ts)
+MATERIAL_BY_PREFIX = [
+    ("CURV_Atrium_Floor", "CURV_Slab"), ("CURV_Atrium_Shaft", "CURV_Glass"), ("CURV_Core_N", "CURV_Core"),
+    ("CURV_Frame_Members", "CURV_Frame_White"), ("CURV_Frame_RefugeBand", "CURV_Frame_DarkMetal"),
+    ("CURV_Podium_Portal", "CURV_Accent_Warm"), ("CURV_Podium_Ramp", "CURV_Paving"),
+    ("CURV_Roof_Parapet", "CURV_Roof"), ("CURV_Sculpture", "CURV_Sculpture"),
+]
+
+
+def group_of(name):
+    return "A" if name.startswith(GROUP_A_PREFIXES) else "B"
+
+
+def weight_of(name):
+    for prefix, w in WEIGHT:
+        if name.startswith(prefix):
+            return w
+    return 1.0
+
+
+def material_name_of(name):
+    for prefix, m in MATERIAL_BY_PREFIX:
+        if name.startswith(prefix):
+            return m
+    raise SystemExit(f"no material mapping for {name}")
+
+
+def uv_poly_area(pts):
+    s = 0.0
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        s += x1 * y2 - x2 * y1
+    return abs(s) * 0.5
+
+
+def select_only(objs):
+    bpy.ops.object.mode_set(mode="OBJECT") if bpy.context.object and bpy.context.object.mode != "OBJECT" else None
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+
+
+def unwrap_and_weight(o):
+    """Smart projection on a WELDED copy (glTF splits verts per face, which turns each quad into an island),
+    UVs copied back to the original mesh by face and corner index, then scaled so UV area = world area * weight."""
+    src = o.data
+    tmp_me = src.copy()
+    tmp = bpy.data.objects.new(o.name + "_weld", tmp_me)
+    bpy.context.scene.collection.objects.link(tmp)
+    bm = bmesh.new(); bm.from_mesh(tmp_me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    bm.to_mesh(tmp_me); bm.free()
+    select_only([tmp])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.0, area_weight=0.0,
+                             correct_aspect=True, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if len(tmp_me.polygons) != len(src.polygons):
+        raise SystemExit(f"{o.name}: welding changed face count {len(src.polygons)} -> {len(tmp_me.polygons)}")
+    tuv = tmp_me.uv_layers.active.data
+    # copy UVs back: same face index, same corner order
+    lay = src.uv_layers.new(name="Lightmap")
+    for fi, poly in enumerate(src.polygons):
+        tp = tmp_me.polygons[fi]
+        if len(tp.loop_indices) != len(poly.loop_indices):
+            raise SystemExit(f"{o.name}: face {fi} corner count changed")
+        for k, li in enumerate(poly.loop_indices):
+            lay.data[li].uv = tuv[tp.loop_indices[k]].uv
+    bpy.data.objects.remove(tmp)
+    bpy.data.meshes.remove(tmp_me)
+    wa = sum(p.area for p in src.polygons)
+    ua = sum(uv_poly_area([lay.data[li].uv for li in p.loop_indices]) for p in src.polygons)
+    if ua <= 1e-12 or wa <= 1e-12:
+        raise SystemExit(f"{o.name}: degenerate unwrap (wa={wa}, ua={ua})")
+    s = math.sqrt(weight_of(o.name) * wa / ua)
+    c = Vector((0.5, 0.5))
+    select_only([o])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bm = bmesh.from_edit_mesh(src)
+    uvl = bm.loops.layers.uv.active
+    for f in bm.faces:
+        for l in f.loops:
+            l[uvl].uv = (l[uvl].uv - c) * s + c
+    bmesh.update_edit_mesh(src)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return wa, ua, s
+
+
+def pack_group(objs, margin, label):
+    if not objs:
+        return
+    select_only(objs)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(margin=margin, margin_method="FRACTION", rotate=True, rotate_method="CARDINAL", scale=True)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    print(f"packed atlas {label}: {len(objs)} objects, margin {margin:.5f}")
+
+
+ALBEDO = 0.5  # bake albedo; output is divided by ALBEDO so a fully open surface reads 1.0 (limits furnace clamping)
+
+
+def make_bake_material(name):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    dif = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    dif.inputs["Color"].default_value = (ALBEDO, ALBEDO, ALBEDO, 1.0)
+    dif.inputs["Roughness"].default_value = 1.0
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(dif.outputs["BSDF"], out.inputs["Surface"])
+    img = nt.nodes.new("ShaderNodeTexImage")
+    img.name = "BakeTarget"
+    return mat
+
+
+def set_world(kind, ao_distance):
+    w = bpy.data.worlds.new("Bake_" + kind)
+    bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    nt.nodes.clear()
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    if kind in ("GROUND", "SKY"):
+        # strength 1 where the direction points below (GROUND, Z < 0) or above (SKY, Z > 0) the horizon
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        lt = nt.nodes.new("ShaderNodeMath")
+        lt.operation = "LESS_THAN" if kind == "GROUND" else "GREATER_THAN"
+        lt.inputs[1].default_value = 0.0
+        nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
+        nt.links.new(sep.outputs["Z"], lt.inputs[0])
+        nt.links.new(lt.outputs["Value"], bg.inputs["Strength"])
+    else:
+        bg.inputs["Strength"].default_value = 1.0
+    w.light_settings.distance = ao_distance
+    return w
+
+
+def bake_pass(kind, objs, image_of, args):
+    scene = bpy.context.scene
+    set_world("GROUND" if kind == "GROUND" else "SKY", args.ao_distance)  # AO uses the SKY world only for distance
+    select_only(objs)
+    for o in objs:
+        nt = o.active_material.node_tree
+        node = nt.nodes["BakeTarget"]
+        node.image = image_of[o.name]
+        nt.nodes.active = node
+    scene.cycles.samples = args.ao_samples if kind == "AO" else args.samples
+    t0 = time.time()
+    # use_clear=False: the atlas images are created blank and shared by several objects. Clearing per object
+    # is not what drops coverage (that was the UV packing); this keeps every object's texels in the shared image.
+    bpy.ops.object.bake(type="AO" if kind == "AO" else "COMBINED", use_clear=False,
+                        margin=args.bake_margin_px, margin_type="EXTEND")
+    print(f"bake {kind}: {time.time() - t0:.1f}s")
+
+
+def image_array(img):
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    return px.reshape(h, w, 4)[:, :, 0].copy()  # grayscale bakes: take R
+
+
+def main():
+    args = parse_args()
+    os.makedirs(args.out_dir, exist_ok=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = args.device
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.compute_device_type = "METAL"
+    prefs.get_devices()
+    for d in prefs.devices:
+        d.use = d.type in ("METAL", "CPU")
+    sc.cycles.use_denoising = True
+    sc.cycles.denoiser = "OPENIMAGEDENOISE"
+    sc.cycles.max_bounces = 4
+    sc.cycles.diffuse_bounces = 4
+    sc.cycles.glossy_bounces = 0
+    sc.cycles.transmission_bounces = 0
+    sc.cycles.transparent_max_bounces = 0
+    sc.render.bake.use_selected_to_active = False
+    sc.render.bake.margin = args.bake_margin_px
+
+    bpy.ops.import_scene.gltf(filepath=args.glb)
+    objs = [o for o in bpy.data.objects if o.type == "MESH"]
+    if args.only:
+        keep = tuple(args.only.split(","))
+        objs = [o for o in objs if o.name.startswith(keep)]
+    print("objects", [(o.name, len(o.data.polygons)) for o in objs])
+    for o in objs:
+        for uvl in list(o.data.uv_layers):
+            o.data.uv_layers.remove(uvl)
+
+    # ---- unwrap and weight each object
+    report = {}
+    for o in objs:
+        wa, ua, s = unwrap_and_weight(o)
+        report[o.name] = (round(wa, 1), round(s, 3))
+    print("unwrap (world area m2, uv scale):", report)
+
+    ga = [o for o in objs if group_of(o.name) == "A"]
+    gb = [o for o in objs if group_of(o.name) == "B"]
+    pack_group(ga, args.gap_px / (2.0 * args.res_a), f"A {args.res_a}")
+    pack_group(gb, args.gap_px / (2.0 * args.res_b), f"B {args.res_b}")
+
+    # ---- atlases (float, non-colour)
+    atlases = {}
+    for label, res in (("A", args.res_a), ("B", args.res_b)):
+        atlases[label] = {}
+        for sig in ("AO", "SKY", "GROUND"):
+            img = bpy.data.images.new(f"lm_{label}_{sig}", width=res, height=res, alpha=True, float_buffer=True)
+            img.colorspace_settings.name = "Non-Color"
+            atlases[label][sig] = img
+
+    # ---- bake materials: one per object, pointing at its atlas
+    for o in objs:
+        o.data.materials.clear()
+        o.data.materials.append(make_bake_material("Bake_" + o.name))
+    image_by_pass = {}
+    for sig in ("AO", "SKY", "GROUND"):
+        image_by_pass[sig] = {o.name: atlases[group_of(o.name)][sig] for o in objs}
+
+    passes = [p for p in args.passes.split(",") if p]
+    for sig in passes:
+        bake_pass(sig, objs, image_by_pass[sig], args)
+
+    # ---- combine to RGB buffers, top row first, gamma 2.2
+    for label, res in (("A", args.res_a), ("B", args.res_b)):
+        chans = []
+        for sig in ("AO", "SKY", "GROUND"):
+            if sig in passes:
+                a = image_array(atlases[label][sig])
+            else:
+                a = np.ones((res, res), dtype=np.float32)
+            chans.append(np.clip(a / ALBEDO, 0.0, 1.0))
+        rgb = np.stack(chans, axis=-1)[::-1]  # Blender row 0 is the bottom: flip to top-first
+        enc = np.round(np.power(rgb, 1.0 / 2.2) * 255.0).astype(np.uint8)
+        path = os.path.join(args.out_dir, f"atlas_{label.lower()}_{res}.rgb")
+        enc.tofile(path)
+        cov = float((np.abs(rgb).sum(-1) > 0.0).mean())
+        print(f"atlas {label} {res}px: {path} coverage {cov:.3f} means {rgb.reshape(-1,3).mean(0).round(3)}")
+
+    # ---- final materials, no images, names the runtime keys on
+    for o in objs:
+        o.data.materials.clear()
+        mat = bpy.data.materials.new(material_name_of(o.name))
+        mat.use_nodes = True
+        o.data.materials.append(mat)
+
+    select_only(objs)
+    bpy.ops.export_scene.gltf(filepath=args.tmp_glb, export_format="GLB", use_selection=True,
+                              export_texcoords=True, export_normals=True, export_materials="EXPORT",
+                              export_draco_mesh_compression_enable=False, export_apply=False,
+                              export_cameras=False, export_lights=False)
+    print("exported", args.tmp_glb)
+
+
+if __name__ == "__main__":
+    main()
