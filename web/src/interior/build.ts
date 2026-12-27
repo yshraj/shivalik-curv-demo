@@ -393,7 +393,14 @@ function bakePlan(L: Layout, owned: Owned, ch: number, sp: number, lowQ: boolean
     };
     for (const tri of L.core) for (let i = 0; i < tri.length; i++) shade(tri[i], tri[(i + 1) % tri.length]);
     const hw = MULLION_W / 2;
+    // The sun is 0.53 degrees wide, so a thin mullion's shadow dissolves after about its width / 0.0093 metres.
+    // A hard full-length stripe reads as a wire on the floor at golden hour.
+    const reach = Math.min(d1, MULLION_W * 108);
     for (const m of mull) {
+      const fade = sg.createLinearGradient(SX(m.x), SY(m.z), SX(m.x - sx * reach), SY(m.z - sz * reach));
+      fade.addColorStop(0, 'rgba(0,0,0,0.6)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      sg.fillStyle = fade;
       const a = { x: m.x - m.tx * hw, z: m.z - m.tz * hw }, b = { x: m.x + m.tx * hw, z: m.z + m.tz * hw };
       quadS([{ x: a.x - sx * d0, z: a.z - sz * d0 }, { x: b.x - sx * d0, z: b.z - sz * d0 }, { x: b.x - sx * d1, z: b.z - sz * d1 }, { x: a.x - sx * d1, z: a.z - sz * d1 }]);
     }
