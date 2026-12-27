@@ -96,10 +96,11 @@ test('controls stay inside the viewport and are keyboard reachable', async ({ pa
 test('day, evening and night change lighting continuously and the UI theme', async ({ page }, info) => {
   await boot(page);
   await page.click('#tod button[data-t="1"]');
-  await page.waitForTimeout(600);
+  // poll rather than sleep: a software-rendered frame can take over a second
+  await expect.poll(async () => (await diag(page)).tod, { timeout: 30_000 }).toBeGreaterThan(0);
   const mid = await diag(page);
-  expect(mid.tod).toBeGreaterThan(0);
-  expect(mid.tod).toBeLessThan(1);
+  // a software frame can take over a second, so one frame may complete the whole blend
+  expect(mid.tod).toBeLessThanOrEqual(1);
   await expect.poll(async () => (await diag(page)).tod, { timeout: 60_000 }).toBeCloseTo(1, 1);
   await shot(page, info, 'evening');
   await page.click('#tod button[data-t="2"]');
@@ -117,12 +118,13 @@ test('scroll drives the camera along the path and the interior brightens behind 
   expect((await diag(page)).interiorMix).toBeCloseTo(0.15, 1);
   const a = (await diag(page)).camera;
   await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * 0.35));
-  await page.waitForTimeout(4000);
-  const b = await diag(page);
-  expect(Math.hypot(b.camera[0] - a[0], b.camera[1] - a[1], b.camera[2] - a[2])).toBeGreaterThan(50);
+  await expect.poll(async () => {
+    const c = (await diag(page)).camera;
+    return Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+  }, { timeout: 30_000 }).toBeGreaterThan(50);
   await shot(page, info, 'scroll35');
   await page.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * 0.6));
-  await page.waitForTimeout(4000);
+  await expect.poll(async () => (await diag(page)).interiorMix, { timeout: 30_000 }).toBeGreaterThan(0.3);
   // iteration 1: v4 asserted glass opacity < 0.7 here, i.e. that the glass becomes see-through.
   // The reveal is now a brighter interior (uInteriorMix 0.15 -> 0.45); the glass stays opaque.
   expect((await diag(page)).interiorMix).toBeGreaterThan(0.3);

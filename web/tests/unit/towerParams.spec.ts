@@ -28,9 +28,12 @@ test('the plate outline is a closed D of the stated size on every level', () => 
 
 test('fx switches: defaults, none, removal and opt-in', () => {
   expect(parseFx('')('trees')).toBe(true);
-  expect(parseFx('')('fog')).toBe(false);
+  expect(parseFx('')('fog')).toBe(true);
+  expect(parseFx('?fx=-fog')('fog')).toBe(false);
   expect(parseFx('?fx=none')('trees')).toBe(false);
   expect(parseFx('?fx=-trees,fog')('trees')).toBe(false);
   expect(parseFx('?fx=-trees,fog')('fog')).toBe(true);
+  expect(parseFx('?fx=none,fog')('fog')).toBe(true);
+  expect(parseFx('?fx=none,fog')('trees')).toBe(false);
   expect(parseFx('?fx=-trees')('people')).toBe(true);
 });
