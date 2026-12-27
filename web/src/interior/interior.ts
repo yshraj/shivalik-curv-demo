@@ -280,7 +280,10 @@ export class Room {
     this.sun.target.position.copy(this.centre);
     this.sun.color.copy(s.sunColor);
     this.sun.intensity = s.sunInt * 0.12 * (1 - s.night);
-    this.hemi.color.setRGB(1 - 0.25 * s.night, 0.97 - 0.12 * s.night, 0.93); // cooler sky light after dark this.hemi.groundColor.set('#b7a48c'); this.hemi.intensity = 0.45 - 0.2 * s.night;
+    // sky fill from above, warm bounce from the timber, carpet and sand-coloured finishes below
+    this.hemi.color.setRGB(1 - 0.25 * s.night, 0.97 - 0.12 * s.night, 0.93);
+    this.hemi.groundColor.set('#b89a78');
+    this.hemi.intensity = 0.9 - 0.3 * s.night;
     this.iScene.environment = this.envRT?.texture ?? null;
     this.iScene.environmentIntensity = 0.42 - 0.22 * s.night;
     this.iScene.background = (this.iScene.background instanceof Color ? this.iScene.background : new Color()).copy(s.horizon);
@@ -294,6 +297,10 @@ export class Room {
       // warm pools under the fittings grow as daylight fades; cool window light follows the sun and fades to dusk
       this.B.tod.pool.color.set('#ffd29a').multiplyScalar(0.22 + 0.18 * s.night);
       this.B.tod.win.color.copy(s.sunColor).multiplyScalar(0.3 * (1 - 0.85 * s.night));
+      // sun patches through the glazing: the same sun as the tower, zero when it is down or after dark
+      const strength = (1 - s.night) * Math.min(1, s.sunInt / 3.5) * Math.min(1, Math.max(0, s.sunEl / 9));
+      this.B.sun.set(az, el, strength, s.sunColor);
+      this.B.pane.uniforms.uNight.value = s.night;
     }
   }
 
