@@ -341,7 +341,7 @@ void main(){
     col = mix(col, cN, aN * 0.94);
 
     float c = max(aN, aF);
-    col += uHorizon * 0.25 * night * (1.0 - smoothstep(0.02, 0.3, h)) * (1.0 - c);
+    col += uHorizon * 0.25 * night * smoothstep(0.0, 0.09, h) * (1.0 - smoothstep(0.02, 0.3, h)) * (1.0 - c);   // fades in from h=0, or the glow steps at the horizon
 
     // Stars: sparse, hidden by cloud and cirrus
     vec3 sg = d * 280.;

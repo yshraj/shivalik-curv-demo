@@ -41,7 +41,16 @@ const NEUTRAL = (() => {
 })();
 
 const uLmB = { value: NEUTRAL as Texture };
-const uBounce = { value: 0.34 };
+const BOUNCE = 0.34;
+const uBounce = { value: BOUNCE };
+
+/**
+ * The ground only bounces light it receives, so the warm term follows the time of day: full while the sun
+ * is up, a trace at dusk, none at night (where a fixed term read as floodlighting on the frame).
+ */
+export function setBakeLight(sunY: number, night: number): void {
+  uBounce.value = BOUNCE * Math.min(1, Math.max(0, sunY * 6 + 0.1)) * (1 - night) ** 2;
+}
 
 let loaded = false;
 function loadAtlases(): void {

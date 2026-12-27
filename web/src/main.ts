@@ -1,5 +1,6 @@
 import '@fontsource-variable/inter';
 import './style.css';
+import { setBakeLight } from './bake';
 import {
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial,
   Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShaderChunk, Sphere, Texture, Vector2, Vector3,
@@ -319,6 +320,7 @@ function applyTod(t: number) {
   if (gtao) gtao.blendIntensity = st.aoInt;
   // H4: Update far skyline colors to match time of day
   skyline.update(st.fog, sunDir, st.night);
+  setBakeLight(sunDir.y, st.night);
   // H4: Pass fog density to skyline uniforms
   skyline.uniforms.uFogDensity.value = st.fogDensity;
   const night = t > 1.8;
