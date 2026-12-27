@@ -290,6 +290,7 @@ void main(){
   float up = clamp(h,0.,1.);
   vec3 col = mix(uHorizon, uZenith, pow(up,0.5));
   col = mix(col, uHaze, exp(-up * 9.0) * 0.6);
+  col = mix(col, uHaze, 1.0 - smoothstep(-0.02, 0.05, h));   // full haze at the horizon: the fogged ground edge meets the same colour
   float sd = max(dot(d,uSunDir),0.);
   float below = smoothstep(-0.02,0.04,h);
   float low = 1.0 - smoothstep(0.08, 0.45, uSunDir.y);
@@ -321,7 +322,7 @@ void main(){
     vec2 wind = uTime * vec2(4.0, 1.5);                   // metres of drift per unit time
     float tF = max(2600.0 - uCam.y, 1.0) / (h + 0.26);   // a curved dome: less smearing near the horizon
                // distance to the far plane along dir
-    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 6000.0, th + 0.04, sd);
+    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 3800.0, th + 0.04, sd);
     float hzF = 1.0 - exp(-tF / 9000.0);
     vec3 cF = mix(uCloudShade, uCloudLit, fa.y) + uSunColor * (fa.z * 1.2 + fa.w * fa.x * 0.10);
     cF = mix(cF, uHaze, 0.35 + 0.6 * hzF);
@@ -329,7 +330,7 @@ void main(){
     col = mix(col, cF, aF);
 
     float tN = max(1000.0 - uCam.y, 1.0) / (h + 0.26);             // distance to the near plane
-    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 2100.0, th, sd);
+    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 1350.0, th, sd);
     float hzN = 1.0 - exp(-tN / 12000.0);
     vec3 cN = mix(uCloudShade * 0.86, uCloudLit * 1.08, na.y);
     cN *= 1.0 - 0.14 * na.x * (1.0 - na.y);               // thick middles sit in their own shade
