@@ -7,10 +7,16 @@
     "env:check": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python modeling/scripts/env_check.py",
     "glb:validate": "node modeling/scripts/validate_glb.mjs",
     "glb:inspect": "gltf-transform inspect",
-    "glb:optimize": "gltf-transform optimize"
+    "glb:optimize": "gltf-transform optimize",
+    "bake": "sh modeling/scripts/bake.sh"
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.5.1",
-    "gltf-validator": "^2.0.0-dev.3.10"
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "draco3dgltf": "^1.5.9",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "sharp": "^0.35.6"
   }
 }

@@ -3,7 +3,7 @@
 // - renames the single exported UV layer (TEXCOORD_0) to TEXCOORD_1, geometry untouched
 // - Draco with >= 14-bit texcoords, checks triangle counts, per-material bounds and attribute set against the original
 // - converts the low-detail RGB atlas (top row first) to curv_lm_b.webp; atlas A is only used for vertex_bake
-// The original curv.glb is only read, never written. Resolve packages from a dir that has node_modules (see README note in the script).
+// The original curv.glb is only read, never written. Run through modeling/scripts/bake.sh (`npm run bake`); packages come from the root package.json.
 import fs from 'node:fs';
 import path from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
