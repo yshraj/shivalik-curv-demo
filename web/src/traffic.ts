@@ -502,13 +502,17 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
   const order = lanes.map((l) => l.id).sort((a, b) => lanes[b].len - lanes[a].len);
   const totalLen = lanes.reduce((s, l) => s + l.len, 0);
   const density = target / totalLen;
-  for (const id of order) {
+  // fleet: fill the roads the camera stops can resolve first (up to 40 % of the fleet), then the rest of
+  // the network. Spread by lane length alone, almost every vehicle started too far away to be seen.
+  const NEAR_R = 380, nearCap = Math.round(target * 0.4);
+  for (const pass of FLEET ? ['near', 'far'] : ['all']) for (const id of order) {
     const l = lanes[id];
     let s = 6 + R() * 20;
-    while (s < l.len - 6 && cars.length < target) {
+    while (s < l.len - 6 && cars.length < (pass === 'near' ? nearCap : target)) {
       const p = laneAt(l, s);
       const free = (occAt(p.x, p.z) & OCC.BUILDING) === 0 && (occAt(p.x, p.z) & OCC.CARRIAGEWAY) !== 0;
-      if (free && R() < density * 40) {
+      const here = pass === 'all' || (pass === 'near') === (Math.hypot(p.x, p.z) < NEAR_R);
+      if (free && here && R() < (pass === 'near' ? 0.6 : density * 40)) {
         if (!FLEET) {
           const body = BODIES[Math.floor(R() * BODIES.length)];
           const v = l.speed * (0.7 + R() * 0.3), v0 = l.speed * (0.85 + R() * 0.25), color = Math.floor(R() * PAINT.length);
@@ -526,7 +530,7 @@ export function buildTraffic(mobile: boolean, simRadius = mobile ? 520 : 760): T
         const T = IDM.T * (0.85 + R() * 0.45), a = IDM.a * (0.8 + R() * 0.4);
         const v0 = l.speed * k.vmul * (0.78 + R() * 0.4);
         cars.push({ lane: id, s, v: v0 * (0.7 + R() * 0.3), v0, len, conn: null, cs: 0, plan: -1, body: [1, 1, 1], color: 0, stopped: 0, ghost: false, kind, w: k.W, hex, T, a });
-        s += len + IDM.s0 + l.speed * T + R() * 30;
+        s += len + IDM.s0 + l.speed * T + R() * (pass === 'near' ? 14 : 30);
       } else s += 8 + R() * 25;
     }
   }
