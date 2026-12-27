@@ -140,7 +140,7 @@ test('start-up runs once: one model request, one decoder, one city chunk, one bo
   await gone(page);
   await page.waitForTimeout(300);
   const n = (re: RegExp) => reqs.filter((u) => re.test(u)).length;
-  expect(n(/models\/curv\.glb/)).toBe(1);
+  expect(n(/models\/curv(_lm)?\.glb/)).toBe(1);
   expect(n(/draco_decoder\.wasm/)).toBe(1);
   expect(n(/draco_wasm_wrapper\.js/)).toBe(1);
   expect(n(/assets\/context-.*\.js/)).toBe(1);
@@ -150,7 +150,7 @@ test('start-up runs once: one model request, one decoder, one city chunk, one bo
 test('retry after a model failure restores the loader completely and starts exactly one new boot', async ({ page }) => {
   let block = true;
   let glbRequests = 0;
-  await page.route('**/models/curv.glb', (r) => { glbRequests++; return block ? r.abort() : r.continue(); });
+  await page.route('**/models/curv{,_lm}.glb', (r) => { glbRequests++; return block ? r.abort() : r.continue(); });
   await open(page);
   await expect(page.locator('#fail')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('#failMsg')).toContainText('could not be loaded');
@@ -229,7 +229,7 @@ test('city that throws while building degrades the same way', async ({ page }) =
 test('the slow notice appears only after real stalling, and not on a healthy load', async ({ page }) => {
   test.setTimeout(120_000);
   // the delay below is the network condition under test: no byte arrives for longer than the stall threshold
-  await page.route('**/models/curv.glb', async (r) => { await new Promise((res) => setTimeout(res, 13000)); await r.continue(); });
+  await page.route('**/models/curv{,_lm}.glb', async (r) => { await new Promise((res) => setTimeout(res, 13000)); await r.continue(); });
   await open(page);
   await expect(page.locator('#ldSlow')).toBeHidden();
   await page.waitForTimeout(6000);
@@ -368,7 +368,7 @@ test('records real start-up timings for the report', async ({ page }, info) => {
   const o = await obs(page);
   const d = await diag(page);
   const m = await marks(page);
-  const res = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /curv\.glb|draco|context-/.test(e.name)).map((e) => ({ name: e.name.split('/').pop(), start: e.startTime, end: e.responseEnd, bytes: (e as PerformanceResourceTiming).transferSize })));
+  const res = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /curv(_lm)?\.glb|draco|context-/.test(e.name)).map((e) => ({ name: e.name.split('/').pop(), start: e.startTime, end: e.responseEnd, bytes: (e as PerformanceResourceTiming).transferSize })));
   const goneAt = o.samples.find((s) => s.cls.includes('gone'))!.t;
   const out = { project: info.project.name, fcp: o.fcp, firstFrame: o.frames[0], veilLifted: goneAt, marks: m, longTasks: o.long, resources: res, diag: d.timings };
   fs.mkdirSync('test-results', { recursive: true });

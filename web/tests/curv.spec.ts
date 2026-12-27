@@ -179,7 +179,7 @@ test('orbit, zoom constraints and reset', async ({ page, isMobile }, info) => {
 
 test('failed model request shows recovery UI and retry succeeds', async ({ page }) => {
   let block = true;
-  await page.route('**/models/curv.glb', (r) => (block ? r.abort() : r.continue()));
+  await page.route('**/models/curv{,_lm}.glb', (r) => (block ? r.abort() : r.continue()));
   const w = watch(page);
   await page.goto('/');
   await expect(page.locator('#fail')).toBeVisible({ timeout: 60_000 });
