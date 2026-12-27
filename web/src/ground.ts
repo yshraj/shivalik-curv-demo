@@ -75,20 +75,23 @@ const LAND: Record<string, string> = {
   swimming_pool: '#5b9bb8', water: '#4f7f97',
 };
 
-/** Soil and dry-scrub tone from the planting's clump field, painted at 160 px and smoothed up to the layer. */
+/** Soil and dry-scrub tone from the planting's clump field, painted at 384 px with clump speckle and smoothed up to the layer. */
 function paintScrubField(c: CanvasRenderingContext2D, size: number, xmin: number, zmin: number, ext: number) {
-  const N = 160;
+  const N = 384;
   const off = document.createElement('canvas');
   off.width = off.height = N;
   const oc = off.getContext('2d')!;
   const img = oc.createImageData(N, N);
-  const bare = [172, 154, 118], scrub = [104, 106, 66];
+  const bare = [172, 154, 118], scrub = [118, 110, 72];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = xmin + ((i + 0.5) / N) * ext, z = zmin + ((j + 0.5) / N) * ext;
-    const t = Math.min(1, Math.max(0, (scrubField(x, z) - 0.42) / 0.22));
+    const field = Math.min(1, Math.max(0, (scrubField(x, z) - 0.42) / 0.22));
+    // break the smooth field into bushes and bare gaps, or it reads as cloud shadow from the air
+    const h = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
+    const t = field * (h - Math.floor(h) < 0.2 + 0.45 * field ? 1 : 0.3);
     const k = (j * N + i) * 4;
     for (let q = 0; q < 3; q++) img.data[k + q] = bare[q] + (scrub[q] - bare[q]) * t;
-    img.data[k + 3] = 255 * (0.5 + 0.4 * t);
+    img.data[k + 3] = 255 * (0.45 + 0.35 * t);
   }
   oc.putImageData(img, 0, 0);
   c.save();
