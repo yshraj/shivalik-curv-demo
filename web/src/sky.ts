@@ -319,7 +319,7 @@ void main(){
     float fadeH = smoothstep(0.0, 0.05, h);
     float th = 0.78 - uCover * 0.42;
     vec2 wind = uTime * vec2(4.0, 1.5);                   // metres of drift per unit time
-    float tF = max(2600.0 - uCam.y, 1.0) / (h + 0.10);   // a curved dome: less smearing near the horizon
+    float tF = max(2600.0 - uCam.y, 1.0) / (h + 0.26);   // a curved dome: less smearing near the horizon
                // distance to the far plane along dir
     vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 6000.0, th + 0.04, sd);
     float hzF = 1.0 - exp(-tF / 9000.0);
@@ -328,11 +328,14 @@ void main(){
     float aF = fa.x * fadeH * (1.0 - 0.5 * hzF) * 0.75;
     col = mix(col, cF, aF);
 
-    float tN = max(1000.0 - uCam.y, 1.0) / (h + 0.10);             // distance to the near plane
+    float tN = max(1000.0 - uCam.y, 1.0) / (h + 0.26);             // distance to the near plane
     vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 2100.0, th, sd);
     float hzN = 1.0 - exp(-tN / 12000.0);
     vec3 cN = mix(uCloudShade * 0.86, uCloudLit * 1.08, na.y);
     cN *= 1.0 - 0.14 * na.x * (1.0 - na.y);               // thick middles sit in their own shade
+    // low sun: cream lit faces against mauve bases, or the golden-hour sky washes to one flat white
+    float gold = low * (1.0 - night) * smoothstep(-0.02, 0.06, uSunDir.y);
+    cN *= mix(vec3(1.0), mix(vec3(0.74, 0.62, 0.72), vec3(1.04, 0.90, 0.70), smoothstep(0.25, 0.9, na.y)), gold);
     cN += uSunColor * (na.z * 1.4 + na.w * na.x * 0.12);
     cN += uHorizon * 0.10 * (1.0 - na.y);                  // bounce from the lit city and ground
     cN *= mix(0.78, 1.0, smoothstep(0.03, 0.35, h));       // darker bases towards the horizon
