@@ -263,23 +263,23 @@ float layerDens(vec2 p, float th){
   vec2 w = texture2D(uNoise, p * 0.13 + vec2(0.37, 0.11)).rg - 0.5;
   vec2 q = ROT8 * (p + w * 0.45);
   float base = cover4(q);
-  float det = texture2D(uNoise, q * 1.9 + vec2(0.31, 0.67)).a - 0.5;
+  float det = dot(texture2D(uNoise, q * 2.3 + vec2(0.31, 0.67)).gba, vec3(0.5, 0.3, 0.2)) - 0.5;   // cauliflower lumps
   // very low-frequency clustering: fields of cumulus with clear gaps, not an even mackerel pattern
-  float cl = texture2D(uNoise, p * 0.05 + vec2(0.61, 0.23)).b - 0.5;
-  float v = base + det * 0.10 * (1.0 - smoothstep(th, th + 0.2, base)) + cl * 0.20;
-  return smoothstep(th, th + 0.18, v);
+  float cl = texture2D(uNoise, p * 0.23 + vec2(0.61, 0.23)).g - 0.5;
+  float v = base + det * 0.22 * (1.0 - smoothstep(th + 0.05, th + 0.3, base)) + cl * 0.22;
+  return smoothstep(th, th + 0.09, v);
 }
 
 // x: density, y: sun-lit fraction (Beer along three taps towards the sun), z: silver lining, w: forward scatter
 vec4 cumulus(vec2 p, float th, float sd){
   float d0 = layerDens(p, th);
   if(d0 < 0.003) return vec4(0.0);
-  vec2 st = uSunDir.xz / max(uSunDir.y, 0.14) * 0.06;   // one tap step, in tiles, towards the sun
+  vec2 st = uSunDir.xz / max(uSunDir.y, 0.14) * 0.022;  // one tap step, in tiles, towards the sun
   float tau = layerDens(p + st, th) + layerDens(p + st * 2.0, th);
 #if OCT >= 5
   tau += layerDens(p + st * 3.2, th);
 #endif
-  float beer = exp(-tau * 1.2);
+  float beer = exp(-tau * 1.7);
   float rim = 4.0 * d0 * (1.0 - d0);                    // thin edge where the sun gets through
   return vec4(d0, 0.2 + 0.8 * beer, pow(sd, 6.0) * rim * beer, pow(sd, 3.0) * (0.35 + 0.65 * d0));
 }
@@ -317,20 +317,22 @@ void main(){
 
     // Cumulus: far layer first (thinner, hazier), then the near layer over it
     float fadeH = smoothstep(0.0, 0.05, h);
-    float th = 0.74 - uCover * 0.42;
+    float th = 0.78 - uCover * 0.42;
     vec2 wind = uTime * vec2(4.0, 1.5);                   // metres of drift per unit time
-    float tF = max(2600.0 - uCam.y, 1.0) / h;             // distance to the far plane along dir
-    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 2200.0, th + 0.03, sd);
+    float tF = max(2600.0 - uCam.y, 1.0) / (h + 0.10);   // a curved dome: less smearing near the horizon
+               // distance to the far plane along dir
+    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 6000.0, th + 0.04, sd);
     float hzF = 1.0 - exp(-tF / 9000.0);
     vec3 cF = mix(uCloudShade, uCloudLit, fa.y) + uSunColor * (fa.z * 1.2 + fa.w * fa.x * 0.10);
     cF = mix(cF, uHaze, 0.35 + 0.6 * hzF);
     float aF = fa.x * fadeH * (1.0 - 0.5 * hzF) * 0.75;
     col = mix(col, cF, aF);
 
-    float tN = max(1000.0 - uCam.y, 1.0) / h;             // distance to the near plane
-    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 760.0, th, sd);
+    float tN = max(1000.0 - uCam.y, 1.0) / (h + 0.10);             // distance to the near plane
+    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 2100.0, th, sd);
     float hzN = 1.0 - exp(-tN / 12000.0);
-    vec3 cN = mix(uCloudShade, uCloudLit, na.y);
+    vec3 cN = mix(uCloudShade * 0.86, uCloudLit * 1.08, na.y);
+    cN *= 1.0 - 0.14 * na.x * (1.0 - na.y);               // thick middles sit in their own shade
     cN += uSunColor * (na.z * 1.4 + na.w * na.x * 0.12);
     cN += uHorizon * 0.10 * (1.0 - na.y);                  // bounce from the lit city and ground
     cN *= mix(0.78, 1.0, smoothstep(0.03, 0.35, h));       // darker bases towards the horizon
