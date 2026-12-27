@@ -8,6 +8,8 @@ const DEFAULT_ON = [
   'trees', 'people', 'ground', 'grade', 'fog', 'story',
   // V7: each new look is behind its own token so ?fx=none still returns the V5 render
   'wear', 'clouds', 'leafsss', 'facade', 'shafts',
+  // V8: baked light, per-pane glazing, tower-fitted shadow, ground cover, cumulus layers, richer traffic
+  'bake', 'glazing', 'fitshadow', 'scrub', 'cumulus', 'fleet',
 ] as const;
 const DEFAULT_OFF = [] as const;
 export type FxName = (typeof DEFAULT_ON)[number] | (typeof DEFAULT_OFF)[number];
