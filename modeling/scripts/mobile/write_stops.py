@@ -20,7 +20,7 @@ def stop(sid, name, level, caption, yaw, pitch, hotspots, mx, my, floor, limits=
 
 STOPS = [
     stop("arrival", "Arrival", "Ground", "The drop-off plaza, with the tower turning above the entrance.",
-         250, 22, [("lobby", 266, 0, "Enter the lobby")], 0.72, 0.5, 0),
+         246, 22, [("lobby", 266, 4, "Enter the lobby")], 0.72, 0.5, 0),
     stop("lobby", "Lobby", "Ground", "A double-height reception with lounges and planting.",
          270, 0, [("terrace", 192, 6, "Lift to the garden"), ("office", 215, -6, "Lift to offices"),
                   ("arrival", 90, -2, "Out to the plaza")], 0.55, 0.5, 0, limits=(-75, 75), entryFov=75),

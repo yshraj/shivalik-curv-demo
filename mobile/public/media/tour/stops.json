@@ -11,7 +11,7 @@
    "size": 1536,
    "ext": "webp",
    "initial": {
-    "yaw": 250,
+    "yaw": 246,
     "pitch": 22
    },
    "pitchLimits": [
@@ -22,7 +22,7 @@
     {
      "to": "lobby",
      "yaw": 266,
-     "pitch": 0,
+     "pitch": 4,
      "label": "Enter the lobby"
     }
    ],

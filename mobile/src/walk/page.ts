@@ -133,13 +133,39 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     const def = stops.get(s.viewer.currentId());
     if (!def) return;
     const busy = s.viewer.isHopping();
-    root.querySelectorAll<HTMLButtonElement>("[data-to]").forEach((b) => {
-      const p = s.viewer!.project(Number(b.dataset.yaw), Number(b.dataset.pitch));
-      b.hidden = !p.visible || busy;
-      if (p.visible) b.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    // A marker outside the view (or under the bottom panel) is pinned to the nearest edge with an
+    // arrow, so every way onward stays visible on a narrow phone.
+    const stage = q<HTMLElement>("[data-stage]");
+    const width = stage.clientWidth;
+    const panel = q<HTMLElement>(".walk-place");
+    const top = 92;
+    const bottom = Math.max(top, (panel.getClientRects().length ? panel.getBoundingClientRect().top - stage.getBoundingClientRect().top : stage.clientHeight) - 30);
+    const used: Record<string, number[]> = { left: [], right: [] };
+    q<HTMLElement>("[data-hotspots]").querySelectorAll<HTMLButtonElement>("[data-to]").forEach((b) => {
+      b.hidden = busy;
+      if (busy) return;
+      const yaw = Number(b.dataset.yaw);
+      const p = s.viewer!.project(yaw, Number(b.dataset.pitch));
+      const turn = ((((yaw - v.yaw) % 360) + 540) % 360) - 180;
+      const onScreen = p.visible && p.x >= 16 && p.x <= width - 16;
+      const side = onScreen ? "" : turn < 0 ? "left" : "right";
+      if (b.dataset.side !== side) b.dataset.side = side;
+      let y = Math.min(bottom, Math.max(top, p.visible ? p.y : bottom * 0.62));
+      let transform: string;
+      if (!side) {
+        const half = b.offsetWidth / 2;
+        const x = Math.min(width - half - 4, Math.max(half + 4, p.x));
+        transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      } else {
+        while (used[side].some((u) => Math.abs(u - y) < 52)) y -= 52;
+        used[side].push(y);
+        transform = side === "left"
+          ? `translate3d(12px, ${y.toFixed(1)}px, 0) translate(0, -50%)`
+          : `translate3d(${width - 12}px, ${y.toFixed(1)}px, 0) translate(-100%, -50%)`;
+      }
+      b.style.transform = transform;
     });
     if (s.viewer && cone()) updateCone(def);
-    void v;
   };
   const cone = () => root.querySelector("[data-cone]");
 

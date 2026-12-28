@@ -1018,6 +1018,7 @@ sup {
   scroll-snap-type: x proximity;
   margin: 0 calc(var(--margin) * -1);
   padding: 4px var(--margin);
+  scroll-padding-inline: var(--margin);
   scrollbar-width: none;
 }
 
@@ -1107,6 +1108,34 @@ sup {
 
 .hotspot[hidden] {
   display: none;
+}
+
+/* Off-screen marker: a pill at the edge with an arrow pointing the way. */
+.hotspot[data-side="left"],
+.hotspot[data-side="right"] {
+  border-radius: 999px;
+  background: rgb(7 10 18 / 0.62);
+  font-size: 13px;
+}
+
+.hotspot[data-side="right"] {
+  flex-direction: row-reverse;
+}
+
+.hotspot[data-side="left"]::before,
+.hotspot[data-side="right"]::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border: solid #f4f2ee;
+  border-width: 2px 0 0 2px;
+  transform: rotate(-45deg);
+}
+
+.hotspot[data-side="right"]::before {
+  transform: rotate(135deg);
 }
 
 .hint {
