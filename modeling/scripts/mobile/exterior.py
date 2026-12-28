@@ -19,10 +19,10 @@ TOP = 121.5
 
 # name: (position, target, vertical FOV, width:height)
 SHOTS = {
-    "hero": ((-150.0, -205.0, 7.0), (-4.0, 0.0, 66.0), 40.0, (1450, 3140)),
+    "hero": ((-22.0, -285.0, 9.0), (-4.0, 0.0, 64.0), 40.0, (1450, 3140)),
     "overview": ((150.0, -170.0, 55.0), (-4.0, 0.0, 56.0), 46.0, (1290, 1612)),
     "silhouette": ((0.0, -270.0, 30.0), (-4.0, 0.0, 62.0), 33.0, (1290, 1612)),
-    "exoskeleton": ((-78.0, -62.0, 36.0), (-12.0, -6.0, 54.0), 40.0, (1290, 1612)),
+    "exoskeleton": ((74.0, -66.0, 34.0), (6.0, -8.0, 54.0), 40.0, (1290, 1612)),
     "crown": ((-95.0, -95.0, 148.0), (-6.0, 0.0, 108.0), 34.0, (1290, 1612)),
     "arrive": ((52.0, -26.0, 1.7), (12.0, 2.0, 17.0), 62.0, (1290, 1612)),
     "arrival_pano": ((45.0, 5.0, 1.6), None, None, (2, 1)),
@@ -65,10 +65,10 @@ def glazing():
     snap.inputs[1].default_value = (4.3, 4.3, 3.62)
     noise = N("ShaderNodeTexWhiteNoise")
     ramp = N("ShaderNodeMapRange")
-    ramp.inputs["From Min"].default_value = 0.78
+    ramp.inputs["From Min"].default_value = 0.86
     ramp.inputs["From Max"].default_value = 1.0
     ramp.inputs["To Min"].default_value = 0.0
-    ramp.inputs["To Max"].default_value = 1.6
+    ramp.inputs["To Max"].default_value = 0.7
     nt.links.new(geo.outputs["Position"], snap.inputs[0])
     nt.links.new(snap.outputs[0], noise.inputs["Vector"])
     nt.links.new(noise.outputs["Value"], ramp.inputs["Value"])
@@ -145,7 +145,7 @@ def M_dark():
 def context():
     """Ground, plaza, road, planting and soft surrounding massing."""
     M = dict(
-        ground=L.mat("x_ground", "#77746a", 0.9),
+        ground=L.mat("x_ground", "#565247", 0.9),
         plaza=L.textured("x_plaza", "granite_tile_04", 3.0, sat=0.3, val=1.35, rough=0.35, tint="#ffe6c8"),
         road=L.mat("x_road", "#34363a", 0.75),
         kerb=L.mat("x_kerb", "#c9c4b8", 0.6),
@@ -238,7 +238,19 @@ def main():
         for o in bpy.data.objects:
             if (o in tower) == (a.layer == "sky"):
                 o.visible_camera = False
+    # basement levels would show under the tower once the sky or ground is a separate layer
+    bpy.context.view_layer.update()
+    for o in tower:
+        if o.type == "MESH" and max((o.matrix_world @ Vector(c)).z for c in o.bound_box) < 0.35:
+            o.hide_render = True
     pos, target, vfov, (rw, rh) = SHOTS[a.shot]
+    if target is not None:
+        # no tree crowns right in front of the lens: they read as faceted lumps
+        for o in bpy.data.objects:
+            if o.name.startswith("x_canopy") and math.hypot(o.location.x - pos[0], o.location.y - pos[1]) < 215:
+                o.hide_render = True
+        # stills get their sky afterwards (skycomp.py)
+        a.alpha = True
     if target is None:
         cam = C.pano_camera("pano", pos)
         w = a.width or 4096
@@ -248,7 +260,6 @@ def main():
     cam = C.persp_camera("still", pos, yaw, pitch, vfov)
     w = a.width or rw
     h = round(w * rh / rw)
-    a.alpha = a.alpha or a.layer == "tower"
     if a.alpha:
         scene.render.film_transparent = True
     scene.camera = cam

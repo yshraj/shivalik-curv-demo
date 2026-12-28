@@ -48,4 +48,5 @@ def main():
     bank(1600, 900, 12, 0.78, (255, 244, 230), (188, 182, 192)).save(os.path.join(out, "cloud-front.webp"), quality=80, method=6)
 
 
-main()
+if __name__ == "__main__":
+    main()
