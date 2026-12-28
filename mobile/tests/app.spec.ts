@@ -156,6 +156,15 @@ test("blocked entry video falls back to the still and still enters the walkthrou
   await expect(page.locator(".entry")).toHaveCount(0, { timeout: 20_000 });
 });
 
+test("a stalled entry video does not trap the visitor", async ({ page }) => {
+  // The request is never answered, which is what a dead connection looks like to the video element.
+  await page.route("**/media/entry/entry.mp4", () => {});
+  await page.goto("/");
+  await page.locator("a[data-enter]").first().click();
+  await expect(page.locator(".entry")).toHaveCount(0, { timeout: 12_000 });
+  await expect(page.locator(".walk.is-ready")).toBeVisible();
+});
+
 test("double tap on the current stop keeps the scene", async ({ page }) => {
   await page.goto("/walk?stop=lobby&debug");
   await page.waitForFunction(() => (window as any).__curv?.stats().textures > 0, null, { timeout: 20_000 });

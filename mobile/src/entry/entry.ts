@@ -59,9 +59,17 @@ export function startEntry(origin: HTMLElement | null, stop = "lobby"): void {
     }, 480);
   };
 
+  let watchdog = 0;
   const showStill = () => {
+    window.clearInterval(watchdog);
     el.classList.add("is-still");
     videoEnded = true;
+    // Stop the download so a slow line can spend its bandwidth on the walkthrough.
+    if (video?.hasAttribute("src")) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
     tryFinish();
   };
 
@@ -72,12 +80,29 @@ export function startEntry(origin: HTMLElement | null, stop = "lobby"): void {
     // Start in the tap itself; a rejection (Low Power Mode, autoplay policy) falls back to the still.
     const p = video.play();
     if (p && typeof p.catch === "function") p.catch(showStill);
+    // A stalled download fires neither "ended" nor "error", so watch the playhead.
+    const tapped = performance.now();
+    let last = 0;
+    let moved = tapped;
+    watchdog = window.setInterval(() => {
+      if (videoEnded || done) return window.clearInterval(watchdog);
+      const now = performance.now();
+      // Once the walkthrough can be shown, a slow clip must not hold it back.
+      if (viewerReady && now - tapped > 6000) return showStill();
+      if (video.currentTime > last) {
+        last = video.currentTime;
+        moved = now;
+      } else if (last === 0 ? now - tapped > 4000 : now - moved > 2500) {
+        showStill();
+      }
+    }, 250);
   } else {
     el.classList.add("is-still");
   }
 
   skip.addEventListener("click", () => {
     video?.pause();
+    window.clearInterval(watchdog);
     videoEnded = true;
     tryFinish();
   });

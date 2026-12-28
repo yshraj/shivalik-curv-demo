@@ -47,7 +47,6 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     <div class="walk-stage" data-stage>
       <div class="still-backdrop"><img alt="" src="${asset(`${start.base}still.webp`)}" decoding="async" /></div>
       <div class="hotspots" data-hotspots></div>
-      <p class="hint" data-hint hidden>Drag to look. Tap a marker to move.</p>
       <div class="fallback" data-fallback>
         <div class="fallback-rail" data-rail></div>
         <div class="fallback-note">
@@ -71,6 +70,7 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
       <div data-dots></div>
     </aside>
     <div class="walk-bottom">
+      <p class="hint" data-hint hidden>Drag to look. Tap a marker to move.</p>
       <div class="walk-place">
         <span class="tag-interp" data-interp hidden>Artist's interpretation</span>
         <span class="label" data-level></span>
@@ -138,7 +138,9 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     const stage = q<HTMLElement>("[data-stage]");
     const width = stage.clientWidth;
     const panel = q<HTMLElement>(".walk-place");
-    const top = 92;
+    const short = stage.clientHeight <= 500;
+    const top = short ? 76 : 92;
+    const gap = short ? 46 : 52;
     const bottom = Math.max(top, (panel.getClientRects().length ? panel.getBoundingClientRect().top - stage.getBoundingClientRect().top : stage.clientHeight) - 30);
     const used: Record<string, number[]> = { left: [], right: [] };
     q<HTMLElement>("[data-hotspots]").querySelectorAll<HTMLButtonElement>("[data-to]").forEach((b) => {
@@ -151,13 +153,16 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
       const side = onScreen ? "" : turn < 0 ? "left" : "right";
       if (b.dataset.side !== side) b.dataset.side = side;
       let y = Math.min(bottom, Math.max(top, p.visible ? p.y : bottom * 0.62));
+      if (short && side) y = top; // little height: start the column at the top and stack down
       let transform: string;
       if (!side) {
         const half = b.offsetWidth / 2;
         const x = Math.min(width - half - 4, Math.max(half + 4, p.x));
         transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
       } else {
-        while (used[side].some((u) => Math.abs(u - y) < 52)) y -= 52;
+        const clash = () => used[side].some((u) => Math.abs(u - y) < gap);
+        while (clash() && y - gap >= top) y -= gap;
+        while (clash()) y += gap; // no room above: stack downward, never under the top buttons
         used[side].push(y);
         transform = side === "left"
           ? `translate3d(12px, ${y.toFixed(1)}px, 0) translate(0, -50%)`

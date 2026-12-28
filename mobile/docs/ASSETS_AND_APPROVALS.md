@@ -41,3 +41,7 @@ The reference images in `research/references/` are not included in any output.
   GIFT City context. The golden-hour skies on exterior stills are composited.
 - **Tower geometry.** Comes from the shipped v3 model and `modeling/params/curv_params.json`,
   including values tagged as estimates there (twist, lean, plate size).
+
+## Entry clip
+
+`public/media/entry/entry.mp4` and `entry-poster.webp` are our own Cycles render of the lobby. They show the SHIVALIK CURV wordmark and an invented interior, so both need the same approval as the lobby panorama.
