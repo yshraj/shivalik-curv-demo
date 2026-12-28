@@ -26,6 +26,8 @@ Sub-path hosting is not supported. `vite.config.ts` reads `CURV_BASE` for asset 
 | `scripts/gen-plan-svg.mjs` | Draws `public/media/plan/floor-plate.svg` from `modeling/params/curv_params.json`. Nothing is hard-coded. |
 | `scripts/gen-city-map.mjs` | Draws `public/media/map/gift-city.svg` (roads only) from `research/osm/site_raw.json`. |
 
+Final media come from the Blender scripts in `modeling/scripts/mobile/` (see `docs/ASSETS_AND_APPROVALS.md`).
+
 `npm run media:placeholders` is safe to run at any time. Real renders replace placeholders by overwriting the files, and the script then leaves them alone.
 
 ## Pages
