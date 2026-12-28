@@ -108,7 +108,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" rol
   <rect width="${W}" height="${H}" fill="#f3f1ec"/>
   ${outlines.filter((o) => o.cls === "ground").map((o) => `<polygon points="${poly(o.pts)}" ${style[o.cls]}/>`).join("\n  ")}
   <polygon points="${poly(atrium)}" fill="#dfe9d6" stroke="#38572b" stroke-width="2"/>
-  ${cores.map((c) => `<polygon points="${poly(c)}" fill="#0a0a0a" opacity="0.85"/>`).join("\n  ")}
+  ${cores.map((c) => `<polygon points="${poly(c)}" fill="#a7a298"/>`).join("\n  ")}
   ${outlines.filter((o) => o.cls !== "ground").map((o) => `<polygon points="${poly(o.pts)}" ${style[o.cls]}/>`).join("\n  ")}
   <g font-family="Inter, sans-serif" font-size="22" fill="#0a0a0a">
     ${outlines.map((o, i) => `<text x="${20}" y="${40 + i * 30}">${o.label}</text>`).join("\n    ")}

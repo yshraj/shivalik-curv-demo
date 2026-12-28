@@ -34,7 +34,7 @@ for (const w of ways) {
 }
 const paths = Object.entries(groups).map(([k, list]) => {
   const d = list.map((w) => "M" + w.geometry.map((p) => proj(p).map((v) => v.toFixed(1)).join(",")).join("L")).join("");
-  return `<path d="${d}" fill="none" stroke="${k.startsWith("motorway") || k === "trunk" ? "#8a8578" : "#b8b3a7"}" stroke-width="${weight[k] ?? 1.5}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<path d="${d}" fill="none" stroke="${k.startsWith("motorway") || k === "trunk" ? "#3f3b33" : "#817b6e"}" stroke-width="${weight[k] ?? 1.5}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }).join("\n  ");
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Road map of the GIFT City area, north up">
