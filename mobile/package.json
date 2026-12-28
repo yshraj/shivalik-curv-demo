@@ -1,0 +1,28 @@
+{
+  "name": "shivalik-curv-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Mobile site for Shivalik CURV: four content pages and a pre-rendered panorama walkthrough",
+  "scripts": {
+    "dev": "node scripts/copy-vendor.mjs && vite",
+    "build": "node scripts/copy-vendor.mjs && node scripts/gen-plan-svg.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "media:placeholders": "node scripts/make-media.mjs",
+    "media:plan": "node scripts/gen-plan-svg.mjs",
+    "media:map": "node scripts/gen-city-map.mjs",
+    "test": "playwright test",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.2.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/three": "^0.187.0",
+    "sharp": "^0.34.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}
