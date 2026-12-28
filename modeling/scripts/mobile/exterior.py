@@ -217,9 +217,11 @@ def main():
     ap.add_argument("--width", type=int)
     ap.add_argument("--samples", type=int, default=64)
     ap.add_argument("--exposure", type=float, default=0.0)
-    ap.add_argument("--alpha", action="store_true", help="transparent sky, tower and near ground only")
+    ap.add_argument("--alpha", action="store_true", help="transparent sky")
+    ap.add_argument("--layer", choices=["sky", "tower"], help="hero parallax layers")
     a = ap.parse_args(argv)
     load_tower()
+    tower = set(bpy.data.objects)
     random.seed(5)
     context()
     if a.shot in ("arrival_pano", "arrive"):
@@ -231,6 +233,11 @@ def main():
     scene = bpy.context.scene
     C.enable_gpu(scene)
     C.render_settings(scene, a.samples, exposure=a.exposure)
+    # hero layers: hide one side from the camera only, so shadows and reflections stay
+    if a.layer:
+        for o in bpy.data.objects:
+            if (o in tower) == (a.layer == "sky"):
+                o.visible_camera = False
     pos, target, vfov, (rw, rh) = SHOTS[a.shot]
     if target is None:
         cam = C.pano_camera("pano", pos)
@@ -241,6 +248,7 @@ def main():
     cam = C.persp_camera("still", pos, yaw, pitch, vfov)
     w = a.width or rw
     h = round(w * rh / rw)
+    a.alpha = a.alpha or a.layer == "tower"
     if a.alpha:
         scene.render.film_transparent = True
     scene.camera = cam

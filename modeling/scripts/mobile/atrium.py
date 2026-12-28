@@ -202,6 +202,9 @@ def main():
     ap.add_argument("--samples", type=int, default=96)
     ap.add_argument("--width", type=int, default=4096)
     ap.add_argument("--exposure", type=float, default=0.35)
+    ap.add_argument("--yaw", type=float, default=25)
+    ap.add_argument("--pitch", type=float, default=58)
+    ap.add_argument("--vfov", type=float, default=80)
     a = ap.parse_args(argv)
     build()
     scene = bpy.context.scene
@@ -210,7 +213,7 @@ def main():
     if a.mode == "pano":
         C.render(scene, C.pano_camera("pano", PANO), a.out, a.width, a.width // 2)
     else:
-        cam = C.persp_camera("still", (PANO[0], PANO[1] - 1.0, PANO[2]), 25, 58, 80)
+        cam = C.persp_camera("still", (PANO[0], PANO[1] - 1.0, PANO[2]), a.yaw, a.pitch, a.vfov)
         C.render(scene, cam, a.out, a.width, round(a.width * 1612 / 1290))
 
 

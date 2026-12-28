@@ -1,0 +1,198 @@
+{
+ "version": 1,
+ "stops": [
+  {
+   "id": "arrival",
+   "name": "Arrival",
+   "level": "Ground",
+   "caption": "The drop-off plaza, with the tower turning above the entrance.",
+   "interpretation": true,
+   "base": "media/tour/arrival/",
+   "size": 1536,
+   "ext": "webp",
+   "initial": {
+    "yaw": 250,
+    "pitch": 22
+   },
+   "pitchLimits": [
+    -75,
+    80
+   ],
+   "hotspots": [
+    {
+     "to": "lobby",
+     "yaw": 266,
+     "pitch": 0,
+     "label": "Enter the lobby"
+    }
+   ],
+   "map": {
+    "x": 0.72,
+    "y": 0.5,
+    "floor": 0
+   }
+  },
+  {
+   "id": "lobby",
+   "name": "Lobby",
+   "level": "Ground",
+   "caption": "A double-height reception with lounges and planting.",
+   "interpretation": true,
+   "base": "media/tour/lobby/",
+   "size": 1536,
+   "ext": "webp",
+   "initial": {
+    "yaw": 270,
+    "pitch": 0
+   },
+   "pitchLimits": [
+    -75,
+    75
+   ],
+   "hotspots": [
+    {
+     "to": "terrace",
+     "yaw": 192,
+     "pitch": 6,
+     "label": "Lift to the garden"
+    },
+    {
+     "to": "office",
+     "yaw": 215,
+     "pitch": -6,
+     "label": "Lift to offices"
+    },
+    {
+     "to": "arrival",
+     "yaw": 90,
+     "pitch": -2,
+     "label": "Out to the plaza"
+    }
+   ],
+   "map": {
+    "x": 0.55,
+    "y": 0.5,
+    "floor": 0
+   },
+   "entryFov": 75
+  },
+  {
+   "id": "terrace",
+   "name": "Atrium garden",
+   "level": "Level 3",
+   "caption": "The garden at the foot of the 107 m atrium. Look up.",
+   "interpretation": true,
+   "base": "media/tour/terrace/",
+   "size": 1536,
+   "ext": "webp",
+   "initial": {
+    "yaw": 25,
+    "pitch": 22
+   },
+   "pitchLimits": [
+    -75,
+    88
+   ],
+   "hotspots": [
+    {
+     "to": "office",
+     "yaw": 290,
+     "pitch": 0,
+     "label": "Lift to offices"
+    },
+    {
+     "to": "lobby",
+     "yaw": 200,
+     "pitch": -6,
+     "label": "Down to the lobby"
+    }
+   ],
+   "map": {
+    "x": 0.48,
+    "y": 0.5,
+    "floor": 3
+   }
+  },
+  {
+   "id": "office",
+   "name": "Office floor",
+   "level": "Level 18",
+   "caption": "A column-free floor with the city along the glazing.",
+   "interpretation": true,
+   "base": "media/tour/office/",
+   "size": 1536,
+   "ext": "webp",
+   "initial": {
+    "yaw": 295,
+    "pitch": -2
+   },
+   "pitchLimits": [
+    -75,
+    80
+   ],
+   "hotspots": [
+    {
+     "to": "rooftop",
+     "yaw": 80,
+     "pitch": 0,
+     "label": "Lift to the roof"
+    },
+    {
+     "to": "terrace",
+     "yaw": 110,
+     "pitch": -8,
+     "label": "Back to the garden"
+    }
+   ],
+   "map": {
+    "x": 0.36,
+    "y": 0.45,
+    "floor": 18
+   }
+  },
+  {
+   "id": "rooftop",
+   "name": "Rooftop terrace",
+   "level": "Top floor",
+   "caption": "An open terrace above the city at the end of the day.",
+   "interpretation": true,
+   "base": "media/tour/rooftop/",
+   "size": 1536,
+   "ext": "webp",
+   "initial": {
+    "yaw": 110,
+    "pitch": 0
+   },
+   "pitchLimits": [
+    -75,
+    80
+   ],
+   "hotspots": [
+    {
+     "to": "office",
+     "yaw": 315,
+     "pitch": -10,
+     "label": "Down to offices"
+    },
+    {
+     "to": "arrival",
+     "yaw": 70,
+     "pitch": -20,
+     "label": "Back to arrival"
+    }
+   ],
+   "map": {
+    "x": 0.42,
+    "y": 0.55,
+    "floor": 32
+   }
+  }
+ ],
+ "guided": [
+  "arrival",
+  "lobby",
+  "terrace",
+  "office",
+  "rooftop"
+ ]
+}

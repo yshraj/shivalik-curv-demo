@@ -286,6 +286,8 @@ def main():
     ap.add_argument("--exposure", type=float, default=0.0)
     ap.add_argument("--yaw", type=float, default=INITIAL_YAW)
     ap.add_argument("--blend")
+    ap.add_argument("--frames", type=int, default=105)
+    ap.add_argument("--only", help="clip mode: comma-separated frame numbers, for tests")
     a = ap.parse_args(argv)
     build()
     scene = bpy.context.scene
@@ -300,6 +302,17 @@ def main():
     elif a.mode == "still":
         cam = C.persp_camera("still", PANO, a.yaw, 0, 75)
         C.render(scene, cam, a.out, a.width, round(a.width * 16 / 9))
+    elif a.mode == "clip":
+        # Step-inside clip: walk from under the canopy to the panorama viewpoint. The last
+        # frame is exactly the walkthrough's opening view (PANO, INITIAL_YAW, 75 deg).
+        cam = C.persp_camera("clip", PANO, INITIAL_YAW, 0, 75)
+        start = (19.0, 0.0, 1.75)
+        for i in [int(v) for v in a.only.split(",")] if a.only else range(a.frames):
+            u = i / (a.frames - 1)
+            e = u * u * u * (u * (u * 6 - 15) + 10)          # ease in and out
+            cam.location = [s0 + (s1 - s0) * e for s0, s1 in zip(start, PANO)]
+            cam.rotation_euler.x = math.radians(90 + 5.0 * (1 - e))
+            C.render(scene, cam, os.path.join(a.out, f"f{i:04d}.png"), a.width, round(a.width * 16 / 9))
 
 
 main()
