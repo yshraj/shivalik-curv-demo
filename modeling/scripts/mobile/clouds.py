@@ -44,8 +44,8 @@ def bank(w, h, seed, density, lit, shade):
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    bank(1600, 900, 4, 0.62, (255, 236, 214), (170, 164, 178)).save(os.path.join(out, "cloud-back.webp"), quality=80, method=6)
-    bank(1600, 900, 12, 0.78, (255, 244, 230), (188, 182, 192)).save(os.path.join(out, "cloud-front.webp"), quality=80, method=6)
+    bank(1600, 900, 4, 0.62, (255, 236, 214), (170, 164, 178)).resize((960, 540), Image.LANCZOS).save(os.path.join(out, "cloud-back.webp"), quality=60, alpha_quality=60, method=6)
+    bank(1600, 900, 12, 0.78, (255, 244, 230), (188, 182, 192)).resize((960, 540), Image.LANCZOS).save(os.path.join(out, "cloud-front.webp"), quality=60, alpha_quality=60, method=6)
 
 
 if __name__ == "__main__":
