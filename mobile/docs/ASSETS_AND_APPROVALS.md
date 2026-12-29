@@ -7,9 +7,10 @@ This build is a private client-presentation demo. Nothing here has been cleared 
 | Asset | Source | Licence | Where it appears |
 |---|---|---|---|
 | Furniture, plant and tree models, surface textures, sky HDRIs | Poly Haven | CC0 1.0 | Inside the rendered images only |
-| Road map | OpenStreetMap contributors | ODbL (credit printed on the page) | Architecture or Overview map |
+| Road map | OpenStreetMap contributors | ODbL (credit printed on the page) | Architecture or Overview map, and the surroundings of the 3D model |
 | Inter Variable typeface | `@fontsource-variable/inter` | SIL OFL 1.1 | All pages |
-| Three.js 0.187 and its Basis transcoder | npm `three` | MIT (transcoder Apache 2.0) | Walkthrough |
+| Three.js 0.187 and its Basis transcoder | npm `three` | MIT (transcoder Apache 2.0) | Walkthrough and 3D model |
+| Draco decoder | Google Draco, as shipped in `web/public/draco/` | Apache 2.0 | 3D model |
 
 Every downloaded Poly Haven file is listed with its URL, size and SHA-256 in
 `modeling/scripts/mobile/assets_manifest.json`. The files themselves are not committed.
@@ -25,6 +26,8 @@ The reference images in `research/references/` are not included in any output.
 2. The RERA certificate number and the project figures quoted on the pages.
 3. The statement that this is a concept visualisation by OblivioX and not an official portal.
 4. Publication of the interior views at all: see below.
+5. Publication of the real-time 3D model at `/explore`. It lets a visitor inspect the interpreted
+   geometry from any angle, and it sends the model file to the visitor's device.
 
 ## What is interpretation, not fact
 

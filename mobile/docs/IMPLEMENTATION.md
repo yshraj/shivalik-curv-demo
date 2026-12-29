@@ -1,6 +1,6 @@
 # Implementation notes
 
-Status: built and tested in desktop Chromium with phone viewports. Not tested on a real iPhone or Android phone, and not tested in WebKit. See "Not verified".
+Status: built and tested in desktop Chromium with phone viewports. `/explore` was also checked with Playwright WebKit. Not tested on a real iPhone or Android phone. See "Not verified". The `/explore` route and the walkthrough panel are described in `../../docs/redesign/RESULTS.md`.
 
 ## Panorama conventions
 
@@ -147,7 +147,7 @@ Measured in Chromium at 390 x 844, pixel ratio 3, against `vite preview` (no ser
 ## Not verified
 
 - Any real phone (iPhone or Android): memory limits, context loss in the background, heat, frame rate.
-- WebKit or Safari. Only Chromium was run.
+- Safari. WebKit was run only as a Playwright script for the `/explore` route and the desktop site.
 - iOS gyroscope permission and orientation mapping (the code calls `requestPermission` in the tap; the axis mapping is unverified).
 - KTX2 decoding. The transcoder copy and loader path are wired but untested.
 - Entry clip playback and handover on a real phone.

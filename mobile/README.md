@@ -1,6 +1,8 @@
 # Shivalik CURV mobile
 
-A separate Vite + TypeScript app for phones: four content pages and a 3D walkthrough built from pre-rendered cube panoramas. No React, and nothing is imported from `web/`. Three.js 0.187 is used only on `/walk`.
+A separate Vite + TypeScript app for phones: four content pages, a real-time 3D model at `/explore` and a photo walkthrough at `/walk` built from pre-rendered cube panoramas. No React. Three.js 0.187 is loaded only on `/explore` and `/walk`.
+
+`/explore` imports the tower, sky, lighting and city modules from `../web/src`, so a change there affects both sites. `scripts/copy-vendor.mjs` copies the tower model, its lightmap and the Draco decoder from `web/public/` before each build.
 
 ## Run
 
@@ -38,6 +40,7 @@ Final media come from the Blender scripts in `modeling/scripts/mobile/` (see `do
 | `/overview` | Render, two paragraphs, key figures, three swipe cards, status line. |
 | `/architecture` | Five features, the floor-plate plan, and the crown. |
 | `/life` | Four scenes with "Stand here" links, grouped services, and the GIFT City road map with OSM credit. |
+| `/explore` | Real-time 3D model. `?view=<id>` opens a place. |
 | `/walk` | Walkthrough. `?stop=<id>` opens a stop directly, with no entry clip. |
 
 Home loads no three.js and no tour or entry media until the visitor taps. The walkthrough, with its viewer, is a dynamic import of `src/walk/page.ts`.
@@ -48,6 +51,6 @@ Home loads no three.js and no tour or entry media until the visitor taps. The wa
 - `src/lib/router.ts`: History API router, scroll restore, leave hooks.
 - `src/entry/entry.ts`: the entry overlay (in the main bundle, so `video.play()` runs in the tap).
 - `src/walk/viewer.ts`: the three.js cube viewer (faces, uploads, hops, input).
-- `src/walk/page.ts`: the walkthrough screen (hotspots, chips, minimap, guided tour, motion, notes, exit, fallback).
+- `src/walk/page.ts`: the walkthrough screen (hotspots, one expandable panel with places and tools, minimap, exit, fallback).
 - `public/media/tour/stops.json`: the stop data contract (version 1).
 - `docs/IMPLEMENTATION.md`: conventions, decisions, test results, and what is not verified.
