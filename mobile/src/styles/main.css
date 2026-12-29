@@ -944,8 +944,7 @@ sup {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 88px var(--margin) calc(var(--sat-bottom) + 14px);
-  background: linear-gradient(to top, rgb(7 10 18 / 0.92) 0%, rgb(7 10 18 / 0.78) 55%, rgb(7 10 18 / 0) 100%);
+  padding: 0 calc(var(--sal-right) + 10px) calc(var(--sat-bottom) + 10px) calc(var(--sal-left) + 10px);
   display: grid;
   gap: 10px;
   opacity: 0;
@@ -964,56 +963,130 @@ sup {
   pointer-events: auto;
 }
 
-.walk.is-fallback .walk-place,
-.walk.is-fallback .walk-tools,
-.walk.is-fallback .hotspots {
+.walk.is-fallback [data-guided],
+.walk.is-fallback [data-plan],
+.walk.is-fallback [data-motion],
+.walk.is-fallback [data-caption],
+.walk.is-fallback .hotspots,
+.walk.is-open .hotspots {
   display: none;
 }
 
-.walk.is-fallback .walk-bottom {
-  padding-top: 24px;
+/* One glass panel, collapsed to the place name until asked for more. */
+.walk-card {
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  padding: 4px;
+  border-radius: 18px;
+  background: rgb(7 10 18 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  max-height: calc(100dvh - var(--sat-top) - 80px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-/* Short landscape phones: keep the stage visible, shrink the panel. */
-@media (max-height: 520px) {
-  .walk-bottom {
-    padding-top: 36px;
-    padding-bottom: calc(var(--sat-bottom) + 8px);
-    gap: 6px;
-  }
-  .walk-place p,
-  .tag-interp {
-    display: none;
-  }
-  .walk-place h1 {
-    font-size: 18px;
-  }
-  .walk-tools {
-    display: none;
-  }
+@media (prefers-reduced-transparency: reduce) {
+  .walk-card { background: var(--night); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+.walk-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: #f4f2ee;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.walk-more-label {
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .walk-place {
+  flex: 1;
   display: grid;
-  gap: 4px;
+  gap: 2px;
 }
 
 .walk-place .label {
   color: #bfc6d2;
 }
 
-.walk-place h1 {
-  font-size: 24px;
+.walk-name {
+  font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.15;
+  line-height: 1.2;
 }
 
-.walk-place p {
-  font-size: 15px;
+.walk-more {
+  display: grid;
+  gap: 10px;
+  padding: 0 8px 8px;
+}
+
+.walk-more[hidden] {
+  display: none;
+}
+
+.walk-more p {
+  font-size: 14px;
   line-height: 1.45;
   color: #e6e8ec;
-  max-width: 46ch;
+}
+
+.walk-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Short landscape phones: keep the stage visible, the panel sits to the right. */
+@media (max-height: 520px) {
+  .walk-bottom {
+    left: auto;
+    width: 380px;
+  }
+}
+
+.walk-places {
+  display: grid;
+  border-top: 1px solid rgb(244 242 238 / 0.18);
+}
+
+.walk-places button {
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px solid rgb(244 242 238 / 0.18);
+  background: none;
+  color: #f4f2ee;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.walk-places button[aria-current="true"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .tag-interp {
@@ -1026,41 +1099,6 @@ sup {
   padding: 2px 8px;
   border-radius: 999px;
   width: fit-content;
-}
-
-.chips {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  margin: 0 calc(var(--margin) * -1);
-  padding: 4px var(--margin);
-  scroll-padding-inline: var(--margin);
-  scrollbar-width: none;
-}
-
-.chips::-webkit-scrollbar {
-  display: none;
-}
-
-.chip {
-  flex: 0 0 auto;
-  scroll-snap-align: start;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 1px solid rgb(244 242 238 / 0.45);
-  background: rgb(7 10 18 / 0.5);
-  color: #f4f2ee;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.chip[aria-current="true"] {
-  background: #f4f2ee;
-  color: var(--ink);
-  border-color: #f4f2ee;
 }
 
 .walk-tools {
@@ -1159,7 +1197,7 @@ sup {
   position: absolute;
   z-index: 4;
   left: 50%;
-  top: 34px;
+  bottom: calc(100% + 10px);
   transform: translateX(-50%);
   background: rgb(7 10 18 / 0.7);
   padding: 12px 18px;
@@ -1288,35 +1326,6 @@ sup {
   font-size: 11px;
   color: #d5dbe4;
   letter-spacing: 0.04em;
-}
-
-.walk-notes {
-  position: absolute;
-  z-index: 7;
-  left: var(--margin);
-  right: var(--margin);
-  bottom: calc(var(--sat-bottom) + 14px);
-  background: rgb(7 10 18 / 0.96);
-  padding: var(--space-2);
-  border-radius: 12px;
-  font-size: 14px;
-  color: #d5dbe4;
-  line-height: 1.5;
-}
-
-.walk-notes[hidden] {
-  display: none;
-}
-
-.walk-notes .close {
-  margin-top: 8px;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: #f4f2ee;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
 }
 
 /* Stills fallback (no WebGL, or context lost) */
@@ -1461,7 +1470,6 @@ sup {
     transform: none;
   }
   .btn,
-  .chip,
   .walk-bottom,
   .hint {
     transition: opacity 0.2s linear !important;
@@ -1487,7 +1495,5 @@ sup {
 
 /* Short screens (landscape phones): keep only the essentials over the panorama. */
 @media (max-height: 500px) {
-  .walk-bottom { padding-top: 24px; }
-  .walk-place p,
   .hint { display: none; }
 }

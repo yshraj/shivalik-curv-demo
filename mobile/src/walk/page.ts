@@ -58,9 +58,6 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     <div class="progress-line" aria-hidden="true"><span data-bar></span></div>
     <header class="walk-top">
       <a class="icon-btn" href="/" data-exit aria-label="Exit the walkthrough">Exit</a>
-      <div style="display:flex;gap:8px">
-        <button class="icon-btn" type="button" data-plan aria-pressed="false" aria-controls="minimap">Plan</button>
-      </div>
     </header>
     <aside class="minimap" id="minimap" hidden aria-label="Plan of the tower">
       <img src="${asset("media/plan/floor-plate.svg")}" alt="" />
@@ -70,25 +67,29 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
       <div data-dots></div>
     </aside>
     <div class="walk-bottom">
-      <p class="hint" data-hint hidden>Drag to look. Tap a marker to move.</p>
-      <div class="walk-place">
-        <span class="tag-interp" data-interp hidden>Artist's interpretation</span>
-        <span class="label" data-level></span>
-        <h1 data-name></h1>
-        <p data-caption></p>
-      </div>
-      <div class="chips" role="group" aria-label="Places" data-chips>
-        ${tour.stops.map((s) => `<button class="chip" type="button" data-stop="${esc(s.id)}">${esc(s.name)}</button>`).join("")}
-      </div>
-      <div class="walk-tools">
-        <button class="tool" type="button" data-guided aria-pressed="false" ${tour.guided.length ? "" : "hidden"}>Guided tour</button>
-        <button class="tool" type="button" data-motion aria-pressed="false" hidden>Motion look</button>
-        <button class="tool" type="button" data-notes aria-expanded="false">Notes</button>
-      </div>
-    </div>
-    <div class="walk-notes" data-notes-panel hidden>
-      <p>Concept visualisation by OblivioX. This is not an official Shivalik Group portal. Renders and brand marks belong to their owners. Interiors are an artist's interpretation.</p>
-      <button class="close" type="button" data-notes-close>Close notes</button>
+      <p class="hint" data-hint hidden>Drag to look. Tap a dot to move.</p>
+      <section class="walk-card" data-card aria-label="Location">
+        <button class="walk-head" type="button" data-toggle aria-expanded="false" aria-controls="walk-more">
+          <span class="walk-place">
+            <span class="label" data-level></span>
+            <span class="walk-name" role="heading" aria-level="1" data-name></span>
+            <span class="tag-interp" data-interp hidden>Artist's interpretation</span>
+          </span>
+          <span class="walk-more-label" data-more-label>More</span>
+        </button>
+        <div class="walk-more" id="walk-more" data-more hidden>
+          <p data-caption></p>
+          <div class="walk-places" role="group" aria-label="Places">
+            ${tour.stops.map((s) => `<button type="button" data-stop="${esc(s.id)}">${esc(s.name)}</button>`).join("")}
+          </div>
+          <div class="walk-tools">
+            <button class="tool" type="button" data-guided aria-pressed="false" ${tour.guided.length ? "" : "hidden"}>Guided tour</button>
+            <button class="tool" type="button" data-plan aria-pressed="false" aria-controls="minimap">Plan</button>
+            <button class="tool" type="button" data-motion aria-pressed="false" hidden>Motion look</button>
+          </div>
+          <details><summary>About these views</summary><p>Concept visualisation by OblivioX. This is not an official Shivalik Group portal. Renders and brand marks belong to their owners. Interiors are an artist's interpretation.</p></details>
+        </div>
+      </section>
     </div>
   </main>`;
 
@@ -137,7 +138,7 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     // arrow, so every way onward stays visible on a narrow phone.
     const stage = q<HTMLElement>("[data-stage]");
     const width = stage.clientWidth;
-    const panel = q<HTMLElement>(".walk-place");
+    const panel = q<HTMLElement>("[data-card]");
     const short = stage.clientHeight <= 500;
     const top = short ? 76 : 92;
     const gap = short ? 46 : 52;
@@ -182,6 +183,22 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
       s.viewer?.hopTo(b.dataset.dot!);
     }));
   };
+
+  // ---- location panel: one collapsed line; places and tools on request -----------------
+  const toggle = q<HTMLButtonElement>("[data-toggle]");
+  const setOpen = (open: boolean) => {
+    q("[data-more]").hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    q("[data-more-label]").textContent = open ? "Close" : "More";
+    walk.classList.toggle("is-open", open);
+    if (open) q<HTMLElement>("[data-hint]").hidden = true;
+    else if (s.viewer) placeHotspots(s.viewer.getView()); // the idle viewer renders no frame to do this
+  };
+  toggle.addEventListener("click", () => setOpen(q("[data-more]").hidden));
+  stage.addEventListener("pointerdown", () => {
+    if (walk.classList.contains("is-open")) setOpen(false);
+    q<HTMLElement>("[data-hint]").hidden = true;
+  });
 
   const setProgress = (p: number) => {
     const bar = q<HTMLElement>("[data-bar]");
@@ -315,6 +332,7 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     if (s.guidedTimer !== null) return stopGuided();
     guidedBtn.setAttribute("aria-pressed", "true");
     const first = tour.guided.indexOf(s.viewer?.currentId() ?? "");
+    setOpen(false);
     guidedStep(first >= 0 ? first : 0);
   });
 
@@ -355,19 +373,11 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
     const open = minimap.hidden;
     minimap.hidden = !open;
     planBtn.setAttribute("aria-pressed", String(open));
-  });
-  const notesBtn = q<HTMLButtonElement>("[data-notes]");
-  const notesPanel = q<HTMLElement>("[data-notes-panel]");
-  notesBtn.addEventListener("click", () => {
-    notesPanel.hidden = false;
-    notesBtn.setAttribute("aria-expanded", "true");
-  });
-  q("[data-notes-close]").addEventListener("click", () => {
-    notesPanel.hidden = true;
-    notesBtn.setAttribute("aria-expanded", "false");
+    if (open) setOpen(false);
   });
   root.querySelectorAll<HTMLButtonElement>("[data-stop]").forEach((b) => b.addEventListener("click", () => {
     stopGuided();
+    setOpen(false);
     if (walk.classList.contains("is-fallback")) {
       // No 3D view: the same chips page through the stills instead.
       const index = tour.stops.findIndex((d) => d.id === b.dataset.stop);
@@ -392,7 +402,11 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
   // A walkthrough that was started without the entry clip shows its controls straight away.
   if (!opts.handoff) showControls();
 
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") q<HTMLAnchorElement>("[data-exit]").click(); };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    if (walk.classList.contains("is-open")) { setOpen(false); toggle.focus(); }
+    else q<HTMLAnchorElement>("[data-exit]").click();
+  };
   document.addEventListener("keydown", onKey);
   s.cleanup.push(() => document.removeEventListener("keydown", onKey));
   s.cleanup.push(() => document.removeEventListener("curv:entry-done", onEntryDone));

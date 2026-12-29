@@ -52,7 +52,7 @@ test("hotspot hop moves to the terrace and the URL follows", async ({ page }) =>
   await expect(hotspot).toBeVisible({ timeout: 5000 });
   await hotspot.click();
   await expect(page).toHaveURL(/stop=terrace/, { timeout: 10_000 });
-  await expect(page.locator(".walk-place h1")).toHaveText(terrace.name);
+  await expect(page.locator(".walk-name")).toHaveText(terrace.name);
 });
 
 test("repeated and rapid hops keep the texture count flat", async ({ page }) => {
@@ -113,7 +113,7 @@ test("deep link to a stop loads that stop", async ({ page }) => {
   const tour = await tourData(page);
   const office = tour.stops.find((s) => s.id === "office")!;
   await page.goto("/walk?stop=office");
-  await expect(page.locator(".walk-place h1")).toHaveText(office.name, { timeout: 20_000 });
+  await expect(page.locator(".walk-name")).toHaveText(office.name, { timeout: 20_000 });
 });
 
 test("reduced motion shows the final hero frame", async ({ page }) => {
@@ -177,7 +177,7 @@ test("double tap on the current stop keeps the scene", async ({ page }) => {
   await expect(page).toHaveURL(/stop=lobby/, { timeout: 10_000 });
   await page.waitForFunction(() => (window as any).__curv.stats().pending === 0, null, { timeout: 20_000 });
   expect(await page.evaluate(() => (window as any).__curv.stats().textures)).toBeGreaterThan(0);
-  await expect(page.locator(".walk-place h1")).toHaveText((await tourData(page)).stops.find((s) => s.id === "lobby")!.name);
+  await expect(page.locator(".walk-name")).toHaveText((await tourData(page)).stops.find((s) => s.id === "lobby")!.name);
 });
 
 test("field of view is the same after three marker hops as before", async ({ page }) => {
@@ -197,6 +197,7 @@ test("guided tour stops after the last stop", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto("/walk?stop=arrival");
   await page.waitForFunction(() => document.querySelector(".walk.is-ready"), null, { timeout: 20_000 });
+  await page.locator("[data-toggle]").click();
   await page.locator("[data-guided]").click();
   await expect(page.locator("[data-guided]")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-guided]")).toHaveAttribute("aria-pressed", "false", { timeout: 120_000 });
@@ -240,4 +241,46 @@ test("footnote link scrolls in place and does not re-render Home", async ({ page
   await page.locator('a[href="#note-claim"]').first().click();
   await expect(page).toHaveURL(/#note-claim$/);
   expect(await page.evaluate(() => document.querySelector("#hero")?.getAttribute("data-marker"))).toBe("1");
+});
+
+test("walkthrough shows one collapsed panel; places open on request and close after use", async ({ page }) => {
+  await page.goto("/walk?stop=lobby&debug");
+  await expect(page.locator(".walk.is-ready")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".walk button:visible:not(.hotspot)")).toHaveCount(1);
+  await page.locator("[data-toggle]").click();
+  await expect(page.locator("[data-toggle]")).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-toggle]")).toHaveAttribute("aria-expanded", "false");
+  await expect(page).toHaveURL(/\/walk/);
+  await page.locator("[data-toggle]").click();
+  await page.locator('[data-stop="office"]').click();
+  await expect(page).toHaveURL(/stop=office/, { timeout: 10_000 });
+  await expect(page.locator("[data-more]")).toBeHidden();
+});
+
+test("3D model route shows the tower, one sheet and working places", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Explore in 3D" }).click();
+  await expect(page).toHaveURL(/\/explore/);
+  await expect(page.locator(".model-load")).toHaveClass(/gone/, { timeout: 60_000 });
+  const toggle = page.locator(".sheet [data-toggle]");
+  await toggle.click();
+  await page.locator('[data-place="crown"]').click();
+  await expect(page).toHaveURL(/view=crown/);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await noOverflow(page);
+});
+
+test("3D model route without WebGL offers the photo walkthrough", async ({ page }) => {
+  await page.addInitScript(() => {
+    const orig = HTMLCanvasElement.prototype.getContext;
+    // @ts-ignore
+    HTMLCanvasElement.prototype.getContext = function (type: string, ...rest: unknown[]) {
+      if (/webgl/i.test(type)) return null;
+      return (orig as any).call(this, type, ...rest);
+    };
+  });
+  await page.goto("/explore");
+  await expect(page.locator("[data-fail]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("link", { name: "Use the photo walkthrough" })).toBeVisible();
 });
