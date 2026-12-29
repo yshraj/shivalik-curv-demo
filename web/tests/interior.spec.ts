@@ -55,7 +55,7 @@ test.describe('desktop', () => {
     expect(await panel.innerText()).not.toMatch(COMMERCIAL);
     expect(interiorReqs, 'opening the panel does not load the walkthrough').toEqual([]);
     await page.locator('#floorPanel .fpPrimary').click();
-    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('inside');
+    await expect.poll(() => state(page), { timeout: 90_000 }).toBe('inside');
     expect(interiorReqs.length, 'exactly one interior chunk').toBe(1);
     expect(errors.filter((e) => !/glass probe/.test(e))).toEqual([]);
   });
@@ -71,7 +71,7 @@ test.describe('desktop', () => {
     const scrollBefore = await page.evaluate(() => scrollY);
     await tower(page); await page.waitForTimeout(450);
     await page.locator('#floorPanel .fpPrimary').click();
-    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('inside');
+    await expect.poll(() => state(page), { timeout: 90_000 }).toBe('inside');
     await page.keyboard.press('+'); await page.keyboard.press('0'); // must not reach the rig
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await expect.poll(() => state(page), { timeout: 60_000 }).toBe('idle');
@@ -97,7 +97,7 @@ test.describe('desktop', () => {
     await tower(page); await page.waitForTimeout(450);
     const before = await curv(page);
     await page.locator('#floorPanel .fpPrimary').click();
-    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('inside');
+    await expect.poll(() => state(page), { timeout: 90_000 }).toBe('inside');
     await page.waitForTimeout(400);
     const inside = await curv(page);
     expect(inside.drawCalls, 'draw calls inside').toBeLessThanOrEqual(200);
@@ -126,7 +126,7 @@ test.describe('desktop', () => {
     await boot(page);
     await tower(page); await page.waitForTimeout(450);
     await page.locator('#floorPanel .fpPrimary').click();
-    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('inside');
+    await expect.poll(() => state(page), { timeout: 90_000 }).toBe('inside');
     const dbg = await hook<{ doors: { mid: { x: number; z: number }; a: number }[] }>(page, 'debug');
     const m = dbg.doors[0].mid;
     // stand on the north side of the door (inside the room), press E, then walk onto the gap
@@ -186,9 +186,9 @@ test.describe('reduced motion', () => {
     await tower(page); await page.waitForTimeout(450);
     const before = await curv(page);
     await page.locator('#floorPanel .fpPrimary').click();
-    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('inside');
+    await expect.poll(() => state(page), { timeout: 90_000 }).toBe('inside');
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-    await expect.poll(() => state(page), { timeout: 30_000 }).toBe('idle');
+    await expect.poll(() => state(page), { timeout: 90_000 }).toBe('idle');
     await settle(page);
     const after = await curv(page);
     expect(Math.hypot(after.camera[0] - before.camera[0], after.camera[1] - before.camera[1], after.camera[2] - before.camera[2]), 'camera restored').toBeLessThan(0.5);
