@@ -219,7 +219,7 @@ float cvLu = fract(cvRoomU) * 4.35;                // metres along the room
 // Spandrel: opaque dark panel over the slab edge (bottom 0.8 m) and the ceiling void (top 0.45 m).
 // ESTIMATED sizes; tuned against the INI renders.
 float cvSpan = 1.0 - smoothstep(0.78, 0.82, cvLv) * (1.0 - smoothstep(${F2F} - 0.47, ${F2F} - 0.43, cvLv));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.085, 0.13), cvSpan);
+diffuseColor.rgb = mix(diffuseColor.rgb, ${fx('sheen') ? 'vec3(0.09, 0.13, 0.2)' : 'vec3(0.06, 0.085, 0.13)'}, cvSpan);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.058), cvLines * 0.85);
 // one id per glass pane: mullion bay across, floor up
 float cvPane = floor((cvArc - 0.725) / 1.45);
@@ -314,7 +314,7 @@ ${glazing ? GLAZING_ROOM : ''}
     vec3 nUp = normalize(normal + (viewMatrix * vec4(0.0, 0.55, 0.0, 0.0)).xyz);
     vec3 skyR = getIBLRadiance(vdW, nUp, 0.32);
     float hgt = smoothstep(6.0, 105.0, vWPos.y);
-    float wash = (0.08 + 0.5 * hgt) * (0.35 + 0.65 * fres) * (1.0 - cvLines) * (1.0 - cvSpan);
+    float wash = (${fx('sheen') ? '0.45 + 0.65 * hgt' : '0.08 + 0.5 * hgt'}) * (0.35 + 0.65 * fres) * (1.0 - cvLines) * (1.0 - cvSpan);
     skyR = mix(vec3(dot(skyR, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.95, 1.0), skyR, 0.4);   // silvery, not saturated
     skyR /= 1.0 + 1.6 * dot(skyR, vec3(0.2126, 0.7152, 0.0722));   // bright warm skies must not whiten the glass${glazing ? `
     skyR *= cvTint;
@@ -333,7 +333,7 @@ ${glazing ? GLAZING_ROOM : ''}
       } else console.warn('glass probe: envmap shader chunk changed, using the sky reflection');
     }
   };
-  glass.customProgramCacheKey = () => `curv-glass-${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
+  glass.customProgramCacheKey = () => `curv-glass-${+fx('sheen')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
   if (fx('band')) {

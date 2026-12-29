@@ -28,7 +28,7 @@ export function startEntry(origin: HTMLElement | null, stop = "lobby"): void {
   const el = document.createElement("div");
   el.className = "entry";
   el.setAttribute("role", "dialog");
-  el.setAttribute("aria-label", "Entering the 3D walkthrough");
+  el.setAttribute("aria-label", "Entering the photo walkthrough");
   const poster = asset("media/entry/entry-poster.webp");
   const lobbyStill = asset("media/tour/lobby/still.webp");
   const skipVideo = saveData();

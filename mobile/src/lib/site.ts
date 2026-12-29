@@ -64,7 +64,7 @@ export function nextBlock(next: { href: string; label: string }, walkStop: strin
   <section class="next-block" aria-label="Continue">
     <a class="next" href="${next.href}" data-link>${esc(next.label)} <span aria-hidden="true">&rarr;</span></a>
     ${walkStop === "lobby"
-      ? `<a class="btn btn-primary" href="/walk?stop=${walkStop}" data-enter>Enter 3D Walkthrough</a>`
+      ? `<a class="btn btn-primary" href="/walk?stop=${walkStop}" data-enter>Photo walkthrough</a>`
       : `<a class="btn btn-primary" href="/walk?stop=${walkStop}" data-link>Open the walkthrough at this stop</a>`}
   </section>`;
 }

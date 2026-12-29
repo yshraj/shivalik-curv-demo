@@ -273,6 +273,22 @@ test("3D model route shows the tower, one sheet and working places", async ({ pa
   await noOverflow(page);
 });
 
+// The map credit sits over the sky at every time of day, so it needs its own backing, not a text shadow.
+test("3D model route keeps the map credit readable", async ({ page }) => {
+  await page.goto("/explore");
+  const c = await page.locator(".model-credit").evaluate((el) => {
+    const rgba = (v: string) => v.match(/[\d.]+/g)!.map(Number);
+    const s = getComputedStyle(el);
+    return { fg: rgba(s.color), bg: rgba(s.backgroundColor) };
+  });
+  const lum = (v: number[]) => v.slice(0, 3).map((x) => { const u = x / 255; return u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4; })
+    .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+  const alpha = c.bg[3] ?? 1;
+  // worst case behind the translucent backing is black
+  const worst = c.bg.slice(0, 3).map((x) => x * alpha);
+  expect((lum(worst) + 0.05) / (lum(c.fg) + 0.05)).toBeGreaterThanOrEqual(4.5);
+});
+
 test("3D model route without WebGL offers the photo walkthrough", async ({ page }) => {
   await page.addInitScript(() => {
     const orig = HTMLCanvasElement.prototype.getContext;

@@ -20,7 +20,7 @@ route("/explore", async (ctx) => {
 });
 route("/walk", async (ctx) => {
   // Show something at once: the chunk and stops.json take a moment on a deep link.
-  ctx.root.innerHTML = `<main class="walk is-loading" aria-busy="true" aria-label="3D walkthrough"><p class="walk-loading">Loading the walkthrough</p></main>`;
+  ctx.root.innerHTML = `<main class="walk is-loading" aria-busy="true" aria-label="Photo walkthrough"><p class="walk-loading">Loading the walkthrough</p></main>`;
   const mod = await import("./walk/page");
   const handoff = entryState.handoff;
   entryState.handoff = false;

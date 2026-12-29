@@ -28,7 +28,7 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
   const { root, url } = ctx;
   const tour = await loadTour();
   if (!tour) {
-    root.innerHTML = `<main class="walk is-fallback" aria-label="3D walkthrough"><div class="fallback" style="display:flex"><div class="fallback-note"><p>The walkthrough could not be loaded. The project pages still work.</p><a class="btn btn-ghost" href="/" data-link>Back to the start</a></div></div></main>`;
+    root.innerHTML = `<main class="walk is-fallback" aria-label="Photo walkthrough"><div class="fallback" style="display:flex"><div class="fallback-note"><p>The walkthrough could not be loaded. The project pages still work.</p><a class="btn btn-ghost" href="/" data-link>Back to the start</a></div></div></main>`;
     document.dispatchEvent(new CustomEvent("curv:viewer-error"));
     return;
   }
@@ -43,7 +43,7 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
   const start = stops.get(startId)!;
 
   root.innerHTML = `
-  <main class="walk" aria-label="3D walkthrough" id="walk">
+  <main class="walk" aria-label="Photo walkthrough" id="walk">
     <div class="walk-stage" data-stage>
       <div class="still-backdrop"><img alt="" src="${asset(`${start.base}still.webp`)}" decoding="async" /></div>
       <div class="hotspots" data-hotspots></div>
@@ -67,7 +67,7 @@ export async function renderWalk(ctx: RouteContext, opts: { handoff: boolean }):
       <div data-dots></div>
     </aside>
     <div class="walk-bottom">
-      <p class="hint" data-hint hidden>Drag to look. Tap a dot to move.</p>
+      <p class="hint" data-hint hidden>Drag to look. Tap a marker to move.</p>
       <section class="walk-card" data-card aria-label="Location">
         <button class="walk-head" type="button" data-toggle aria-expanded="false" aria-controls="walk-more">
           <span class="walk-place">

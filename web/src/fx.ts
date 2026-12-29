@@ -15,7 +15,7 @@ const DEFAULT_ON = [
   // Post passes, switchable so each can be compared and costed
   'gtao',
   // Matched against the architect's renders: fine broken cloud and blue glass neighbours
-  'softsky', 'cityglass',
+  'softsky', 'cityglass', 'sheen',
 ] as const;
 // `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
 const DEFAULT_OFF = ['bloom'] as const;

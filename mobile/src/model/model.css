@@ -3,14 +3,14 @@
 .model-gl:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 
 /* One glass treatment: the sheet, the back control and the hotspot labels. */
-.model-back, .sheet, .model-hint, .spot span {
+.model-back, .model-credit, .sheet, .model-hint, .spot span {
   background: rgb(var(--paper-rgb) / 0.8);
   border: 1px solid rgb(255 255 255 / 0.5);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
   backdrop-filter: blur(16px) saturate(1.2);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .model-back, .sheet, .model-hint, .spot span { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .model-back, .model-credit, .sheet, .model-hint, .spot span { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 .model-back {
@@ -20,7 +20,7 @@
 }
 .model-credit {
   position: absolute; top: calc(var(--sat-top) + 12px); right: calc(var(--sal-right) + 12px); z-index: 3;
-  padding: 6px 8px; font-size: 11px; color: #fff; text-decoration: none; text-shadow: 0 0 4px rgb(0 0 0 / 0.9);
+  padding: 6px 8px; border-radius: 8px; font-size: 11px; color: var(--ink); text-decoration: none;
 }
 
 .model-spots { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
