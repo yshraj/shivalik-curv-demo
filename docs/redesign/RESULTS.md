@@ -73,7 +73,8 @@ no per-technique phone captures were made. Frame time noise is about 0.1 ms medi
 | Mobile code in `dist`, gzip | 200 KB | 594 KB, the difference loads only on `/explore` |
 
 Frame times are uncapped, on the same Apple M4 Pro, with the original build and the final build
-measured alternately over the same 9 desktop and 9 phone-layout views, two runs each. The cause of
+measured alternately over the same 9 desktop and 9 phone-layout views, two runs each. "The final build"
+here means the build before the last tower-glass constant change. The cause of
 the gain was not isolated: switching bloom off accounts for only about 0.2 ms in the technique runs.
 These timings were taken before the final tower-glass change, which alters constants only.
 
@@ -98,9 +99,10 @@ added in this work that was wrong for tablet width; it was corrected and then pa
 projects.
 
 The full `web` suite ran before the last tower glass change (`4cc36f8`) and was not run again in
-full. After that change, `tests/curv.spec.ts` and the first test in `tests/interior.spec.ts` ran on
-all three projects: 30 passed, 3 skipped by design. An earlier full run, stopped part way, had one
-failure in that interior test on desktop. It passed on this rerun. The cause of the failure was not
+full. After that change, `tests/curv.spec.ts` ran on desktop, tablet and mobile: 6 passed, and its
+tablet-mobile check is skipped by design. The interior test (`tests/interior.spec.ts:46`) passed on
+desktop; its tablet and phone variants are skipped by design. An earlier full run, stopped part way,
+had one failure in that interior test. It passed on this rerun. The cause of the failure was not
 investigated.
 
 - WebKit (Playwright build 2388) and Chromium script: desktop load, control panel, `/explore` in
@@ -163,10 +165,17 @@ final realism and testing pass.
 ```bash
 cd web && npm run dev                                   # desktop site
 cd mobile && npm run dev                                # mobile site, /explore and /walk
-cd web && npm run build && npx playwright test --project=desktop --project=mobile
-cd mobile && npx playwright test                        # add WEBKIT=1 for the WebKit project
+cd web && npm run build && npx playwright test --project=desktop --project=tablet --project=mobile
+cd mobile && npx playwright test                        # WebKit: see below
 cd web && node tools/capture.mjs http://127.0.0.1:4173/ /tmp/shots --uncapped   # with `npm run preview` running
 ```
+
+Both Playwright configs serve on port 4173. Run them one after the other, not at the same time.
+
+WebKit project (opt-in): `WEBKIT=/absolute/path/to/pw_run.sh npx playwright test`. This was run with
+the Playwright WebKit build 2388 wrapper at `$HOME/Library/Caches/ms-playwright/webkit-2388/pw_run.sh`
+(92 passed). `WEBKIT=1` does not work on this machine: it looks for WebKit build 2413, which is not
+installed. Run `npx playwright install webkit` first if you want that form.
 
 Compare looks with `?fx=-balance,-foliage`, `?fx=-softsky,-cityglass,-sheen`, `?fx=bloom` or `?fx=-gtao`.
 
