@@ -1,7 +1,7 @@
 /**
  * Visual-effect switches. Every V6 change to the look sits behind one token so it can be compared
  * with, or rolled back to, the V5 look: `?fx=none` disables all, `?fx=-trees,-people` disables some,
- * `?fx=name` adds an off-by-default one (none exist at present).
+ * `?fx=name` adds an off-by-default one (`?fx=bloom`).
  */
 const DEFAULT_ON = [
   'sun', 'halo', 'frame', 'panes', 'probe', 'blinds', 'band', 'lobby', 'shadow',
@@ -13,9 +13,10 @@ const DEFAULT_ON = [
   // Realism pass: less doubled ambient with a stronger sun, and darker, quieter foliage
   'balance', 'foliage',
   // Post passes, switchable so each can be compared and costed
-  'gtao', 'bloom',
+  'gtao',
 ] as const;
-const DEFAULT_OFF = [] as const;
+// `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
+const DEFAULT_OFF = ['bloom'] as const;
 export type FxName = (typeof DEFAULT_ON)[number] | (typeof DEFAULT_OFF)[number];
 
 export function parseFx(search: string): (name: FxName) => boolean {

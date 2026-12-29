@@ -39,9 +39,10 @@ const FX_TREES = fx('trees');
 const TRUNK_A = new Color('#5a4c3e');
 const TRUNK_B = new Color('#3a3128');
 // V8 (`?fx=trees`): more chroma, so the canopy reads green-olive under warm light, not grey; V5 values otherwise
-const LEAF_DARK = FX_TREES ? new Color('#2f4226') : new Color('#3a4532');   // deeper olive-grey
-const LEAF_MID = FX_TREES ? new Color('#557138') : new Color('#566b48');    // muted olive
-const LEAF_HI = FX_TREES ? new Color('#86a158') : new Color('#7a9060');     // desaturated sage
+// `foliage`: real canopy albedo is low and close to khaki-olive; the V8 greens rendered lime in the sun.
+const LEAF = fx('foliage') ? ['#2b3823', '#4b5a35', '#76824e']
+  : FX_TREES ? ['#2f4226', '#557138', '#86a158'] : ['#3a4532', '#566b48', '#7a9060'];
+const [LEAF_DARK, LEAF_MID, LEAF_HI] = LEAF.map((c) => new Color(c));
 // V5: Flowering trees removed - pink masses were jarring and unrealistic
 
 function h31(x: number, y: number, z: number) {

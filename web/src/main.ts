@@ -617,7 +617,7 @@ function tick(now: number) {
     const p = shaftSunP.copy(sunDir).multiplyScalar(2000).add(camera.position).project(camera);
     const facing = p.z < 1 ? 1 : 0;
     shaftPass.uniforms.uSun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
-    shaftPass.uniforms.uStr.value = facing * (0.04 + 0.26 * (1 - Math.min(1, Math.max(0, (sunDir.y - 0.12) / 0.5)))) * (1 - st.night) * (sunDir.y > -0.02 ? 1 : 0);
+    shaftPass.uniforms.uStr.value = facing * (0.02 + 0.13 * (1 - Math.min(1, Math.max(0, (sunDir.y - 0.12) / 0.5)))) * (1 - st.night) * (sunDir.y > -0.02 ? 1 : 0);
     shaftPass.enabled = shaftPass.uniforms.uStr.value > 0.002;
   }
   composer.render();
@@ -638,7 +638,7 @@ function tick(now: number) {
       const cur = renderer.getPixelRatio();
 
       // Step 1: Reduce bloom resolution (half, then quarter)
-      if (bloomScale > 0.5) {
+      if (fx('bloom') && bloomScale > 0.5) {
         bloomScale = 0.5;
         sizePasses();
         slow = 0;

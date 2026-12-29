@@ -107,6 +107,13 @@ if (fx('frame')) {
   Object.assign(SPECS[3], { facadeWash: '#fff1e2', washInt: 0.72 });
 }
 
+// The hemisphere light and the sky environment map both supply ambient light, which flattened every
+// surface. Keep the environment as the ambient source and give the lost level back to the sun.
+if (fx('balance')) {
+  Object.assign(SPECS[0], { hemiInt: 0.15, envInt: 0.9, sunInt: 4.1 });
+  Object.assign(SPECS[1], { hemiInt: 0.2, sunInt: 5.8 });
+}
+
 export const TOD_COUNT = SPECS.length;
 
 /**

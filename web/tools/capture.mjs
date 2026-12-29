@@ -1,5 +1,6 @@
 // Screenshot sweep on the real GPU. Usage (from web/):
-//   node tools/capture.mjs <baseUrl> <outDir> [--stops=0,1,2,3,4,5] [--tods=0,1,2,3] [--dev=desk,phone] [--q=fx=none]
+//   node tools/capture.mjs <baseUrl> <outDir> [--stops=0,1,2,3,4,5] [--tods=0,1,2,3] [--dev=desk,phone] [--q=fx=none] [--uncapped]
+// --uncapped lifts vsync, so the frame times show render cost.
 // Writes <dev>_<tod>_s<stop>.png and review.json (diagnostics, console errors, frame times).
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ const DEV = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
 };
 mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...('uncapped' in opt ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
 const report = { errors: [], stats: {} };
 for (const dev of devs) {
   const ctx = await browser.newContext({ ...DEV[dev], reducedMotion: 'reduce' });
