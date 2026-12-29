@@ -238,6 +238,8 @@ test("footnote link scrolls in place and does not re-render Home", async ({ page
   await expect(page.locator("#hero")).toBeVisible();
   await page.waitForFunction(() => document.readyState === "complete");
   await page.evaluate(() => { document.querySelector("#hero")!.setAttribute("data-marker", "1"); });
+  // The cloud intro moves the hero text; a click made while it moves can miss the small footnote mark.
+  await expect(page.getByRole("button", { name: "Skip" })).toBeHidden({ timeout: 20_000 });
   await page.locator('a[href="#note-claim"]').first().click();
   await expect(page).toHaveURL(/#note-claim$/);
   expect(await page.evaluate(() => document.querySelector("#hero")?.getAttribute("data-marker"))).toBe("1");

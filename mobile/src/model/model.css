@@ -41,7 +41,7 @@
 .model-hint {
   position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: calc(var(--sat-bottom) + 170px);
   width: max-content; max-width: calc(100% - 40px); margin: 0; padding: 10px 16px; border-radius: 12px;
-  font-size: 15px; line-height: 1.4; text-align: center; pointer-events: none;
+  font-size: 15px; line-height: 1.4; text-align: center; pointer-events: none; text-wrap: balance;
 }
 .model-hint[hidden] { display: none; }
 

@@ -200,6 +200,9 @@ void main() {
   color *= 0.92 + vUv.y * 0.08;
 
   gl_FragColor = vec4(color, 1.0);
+  // no-ops when rendering to the desktop composer's linear target; needed when drawing straight to the screen (mobile)
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 

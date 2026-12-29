@@ -1,3 +1,4 @@
+import { fx } from './fx';
 import {
   BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial,
 } from 'three';
@@ -238,9 +239,11 @@ if (vInfo.y > 0.5) {
     float rnd = bh(cell + vInfo.z * 17.0);
     // Glass takes its colour from the sky it faces, which is why real curtain wall
     // reads lighter near the top of a facade and darker at its feet.
-    vec3 gcol = mix(vec3(0.085,0.135,0.185), vec3(0.26,0.37,0.47), rnd)
+    vec3 gcol = ${fx('cityglass') ? 'mix(vec3(0.16,0.27,0.40), vec3(0.34,0.50,0.66), rnd)' : 'mix(vec3(0.085,0.135,0.185), vec3(0.26,0.37,0.47), rnd)'}
               * (0.72 + 0.56 * smoothstep(0.0, 1.0, f.y));
-    vec3 wall = vTint * (0.93 + 0.07 * bh(cell * 1.7));
+    vec3 wall = vTint * (0.93 + 0.07 * bh(cell * 1.7));${fx('cityglass') ? `
+    // the renders show glass towers around the site, so banded and finned blocks carry blue-grey frames
+    if (style < 0.5 || (style > 1.5 && style < 2.5)) wall = mix(wall, vec3(0.30, 0.40, 0.50) * (0.85 + 0.3 * vInfo.z), 0.65);` : ''}
     vec3 avg = mix(wall, mix(vec3(0.14,0.2,0.26), vec3(0.24,0.34,0.43), 0.5), cover);
     gmask *= fade;
     diffuseColor.rgb = mix(mix(wall, avg, 1.0 - fade), gcol, gmask);

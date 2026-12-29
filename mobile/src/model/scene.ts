@@ -56,7 +56,7 @@ export class ModelScene {
   /** The visitor touched the model (the first-use hint goes away). */
   onInteract: () => void = () => {};
   onContextLost: () => void = () => {};
-  readonly stats = { calls: 0, triangles: 0, frameMs: 0, city: false, ready: false };
+  readonly stats = { calls: 0, triangles: 0, frameMs: 0, city: false, ready: false, geometries: 0, textures: 0 };
 
   constructor(private canvas: HTMLCanvasElement, start: ViewDef) {
     try {
@@ -86,6 +86,7 @@ export class ModelScene {
     this.tower = tower;
     this.scene.add(tower.group);
     this.applyTod(this.tod);
+    this.reflect();
     this.stats.ready = true;
     this.last = performance.now();
     this.renderer.setAnimationLoop(this.tick);
@@ -199,6 +200,12 @@ export class ModelScene {
     this.dirty = true;
   }
 
+  /** Without its own envMap the glass ignores the per-time-of-day reflection strength (same call as the web app). */
+  private reflect(): void {
+    const env = this.light.envRT;
+    if (env) this.tower?.setReflection(env.texture, null, 0, this.light.st.envInt * this.light.st.glassEnv);
+  }
+
   private tick = (now: number) => {
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     // Half rate when nothing is being touched: cooler phone, same picture.
@@ -213,6 +220,7 @@ export class ModelScene {
     }
     if (this.envDirty && (this.tod === this.todGoal || now - this.lastEnv > 300)) {
       this.light.rebuildEnv();
+      this.reflect();
       this.envDirty = false;
       this.lastEnv = now;
     }
@@ -252,6 +260,8 @@ export class ModelScene {
     this.renderer.render(this.scene, this.camera);
     this.stats.calls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;
+    this.stats.geometries = this.renderer.info.memory.geometries;
+    this.stats.textures = this.renderer.info.memory.textures;
     this.stats.frameMs += (dt * 1000 - this.stats.frameMs) * 0.05;
     // Sustained slow frames while being used: lower the pixel ratio, never below 1.
     this.slow = !idle && dt > 1 / 36 ? this.slow + 1 : 0;

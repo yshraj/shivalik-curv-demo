@@ -150,6 +150,9 @@ void main(){
     col += vec3(0.5, 0.56, 0.75) * pow(sd, 300.0) * 0.25 * moonOn * (1.0 - c);
   }
   gl_FragColor = vec4(col, 1.0);
+  // no-ops when rendering to the desktop composer's linear target; needed when drawing straight to the screen (mobile)
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 #else
 void main(){
@@ -222,6 +225,9 @@ void main(){
     col += vec3(0.85,0.9,1.0)*st*0.6*uStars*smoothstep(0.04,0.3,h)*(1.0-c)*(1.0-cirrusMask);
   }
   gl_FragColor = vec4(col,1.0);
+  // no-ops when rendering to the desktop composer's linear target; needed when drawing straight to the screen (mobile)
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 #endif`;
 
@@ -251,6 +257,16 @@ float cirrusFbm(vec2 p, float stretch) {
 // comes from the projection itself. Noise is a baked, tileable texture (one fetch = four octaves),
 // so the fragment cost is a handful of texture reads instead of the V7 chain of hash noises.
 const mat2 ROT8 = mat2(0.8, 0.6, -0.6, 0.8);
+// fx 'softsky': the architect's renders show fine, thin, broken cloud rather than large bright cumulus
+#ifdef SOFT_SKY
+#define SKY_SCALE 1.8
+#define SKY_WARP 0.25
+#define SKY_OPACITY 0.66
+#else
+#define SKY_SCALE 1.0
+#define SKY_WARP 0.45
+#define SKY_OPACITY 1.0
+#endif
 uniform sampler2D uNoise;   // R/G/B/A: value noise with 4, 8, 16, 32 cells per tile
 uniform vec3 uCam;          // camera world position (the sky sphere follows it)
 
@@ -261,7 +277,7 @@ float cover4(vec2 p){ return dot(texture2D(uNoise, p), vec4(0.42, 0.30, 0.18, 0.
 // boundary breaks into wisps instead of a hard flat outline
 float layerDens(vec2 p, float th){
   vec2 w = texture2D(uNoise, p * 0.13 + vec2(0.37, 0.11)).rg - 0.5;
-  vec2 q = ROT8 * (p + w * 0.45);
+  vec2 q = ROT8 * (p + w * SKY_WARP);
   float base = cover4(q);
   float det = dot(texture2D(uNoise, q * 2.3 + vec2(0.31, 0.67)).gba, vec3(0.5, 0.3, 0.2)) - 0.5;   // cauliflower lumps
   // very low-frequency clustering: fields of cumulus with clear gaps, not an even mackerel pattern
@@ -322,16 +338,16 @@ void main(){
     vec2 wind = uTime * vec2(4.0, 1.5);                   // metres of drift per unit time
     float tF = max(2600.0 - uCam.y, 1.0) / (h + 0.26);   // a curved dome: less smearing near the horizon
                // distance to the far plane along dir
-    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 3800.0, th + 0.04, sd);
+    vec4 fa = cumulus((uCam.xz + d.xz * tF + wind * 0.5) / 3800.0 * SKY_SCALE, th + 0.04, sd);
     float hzF = 1.0 - exp(-tF / 9000.0);
     float lining = 1.0 - 0.9 * night;                     // around the moon the thin-edge term draws bright outlines
     vec3 cF = mix(uCloudShade, uCloudLit, fa.y) + uSunColor * (fa.z * 1.2 * lining + fa.w * fa.x * 0.10);
     cF = mix(cF, uHaze, 0.35 + 0.6 * hzF);
-    float aF = fa.x * fadeH * (1.0 - 0.5 * hzF) * 0.75;
+    float aF = fa.x * fadeH * (1.0 - 0.5 * hzF) * 0.75 * SKY_OPACITY;
     col = mix(col, cF, aF);
 
     float tN = max(1000.0 - uCam.y, 1.0) / (h + 0.26);             // distance to the near plane
-    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 1350.0, th, sd);
+    vec4 na = cumulus((uCam.xz + d.xz * tN + wind) / 1350.0 * SKY_SCALE, th, sd);
     float hzN = 1.0 - exp(-tN / 12000.0);
     vec3 cN = mix(uCloudShade * 0.86, uCloudLit * 1.08, na.y);
     cN *= 1.0 - 0.14 * na.x * (1.0 - na.y);               // thick middles sit in their own shade
@@ -343,7 +359,7 @@ void main(){
     cN *= mix(0.78, 1.0, smoothstep(0.03, 0.35, h));       // darker bases towards the horizon
     cN = mix(cN, uHaze, hzN * 0.85);
     float aN = na.x * fadeH;
-    col = mix(col, cN, aN * 0.94);
+    col = mix(col, cN, aN * 0.94 * SKY_OPACITY);
 
     float c = max(aN, aF);
     col += uHorizon * 0.25 * night * smoothstep(0.0, 0.09, h) * (1.0 - smoothstep(0.02, 0.3, h)) * (1.0 - c);   // fades in from h=0, or the glow steps at the horizon
@@ -360,6 +376,9 @@ void main(){
     col += vec3(0.5, 0.56, 0.75) * pow(sd, 300.0) * 0.25 * moonOn * (1.0 - c);
   }
   gl_FragColor = vec4(col, 1.0);
+  // no-ops when rendering to the desktop composer's linear target; needed when drawing straight to the screen (mobile)
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `;
 
@@ -416,6 +435,7 @@ export class Sky {
       defines: {
         OCT: octaves,
         ...(fx('halo') ? { SOFT_HALO: '' } : {}),
+        ...(fx('softsky') ? { SOFT_SKY: '' } : {}),
         // V7 clouds: the whole V7 fragment main sits behind this define; without it the V5/V6 path compiles unchanged
         ...(fx('clouds') ? { CLOUDS_V7: '' } : {}),
       },
@@ -423,7 +443,7 @@ export class Sky {
       depthWrite: false,
       depthTest: false,
       fog: false,
-      toneMapped: false,
+      toneMapped: true,
       uniforms: {
         uSunDir: { value: new Vector3(0, 1, 0) },
         uZenith: { value: new Color() }, uHorizon: { value: new Color() }, uHaze: { value: new Color() },
