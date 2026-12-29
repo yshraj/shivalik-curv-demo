@@ -11,6 +11,7 @@ No physical phone or tablet was used. The plan is in [PLAN.md](PLAN.md).
 | Desktop first visit | No instruction | One line: scroll, drag, Ctrl + scroll. Goes on first input and does not return | Visitors did not know how to explore |
 | Mobile 3D | No 3D model; panoramas only | `/explore`: real-time tower, drag and pinch, dots on the building, one bottom panel | The brief asked for the actual model |
 | Mobile walkthrough | Chip row, tool row, plan button, notes | One collapsed panel with place name; everything else under "More" | Too many buttons |
+| Mobile labels and map credit | "Enter 3D Walkthrough" for panoramas; white credit text | "Photo walkthrough"; credit on its own backing | Two things called 3D; credit unreadable on a pale sky |
 | Mobile failure states | - | Loading bar, retry, link to the photo walkthrough, context-loss message | Phones lose WebGL under memory pressure |
 
 The disclaimer, the OpenStreetMap credit and the "artist's interpretation", "interpreted" and
@@ -24,8 +25,10 @@ The disclaimer, the OpenStreetMap credit and the "artist's interpretation", "int
 - Bloom is off. Sun shaft strength is halved.
 - Ambient occlusion and bloom were sized wrongly after a pixel-ratio change. Fixed.
 - After comparison with the architect's renders: cloud is finer and thinner (`?fx=-softsky` to
-  compare), and neighbouring blocks read as blue-grey glass (`?fx=-cityglass`; a subtle change).
-  A brighter sky wash on the tower glass was tried and removed because it made no visible change.
+  compare), neighbouring blocks read as blue-grey glass (`?fx=-cityglass`; a subtle change), and the
+  tower glass reflects more sky (`?fx=-sheen`; mean difference 1.5 to 2.8 on desktop views and 2.4 to
+  6.5 on phone-layout views, day and golden hour). A first, weaker version of the last one made no
+  visible difference and was strengthened.
 - On the mobile 3D view the sky and far skyline skipped tone mapping and sRGB output, which made the
   sky far too saturated. Fixed; desktop pixels are unchanged.
 - On the mobile 3D view the tower glass ignored the per-time-of-day reflection strength. Fixed.
@@ -38,7 +41,8 @@ comments describe the GIFT City site that way. No Blender geometry, UV or textur
 
 Method: each token switched off, same camera, time and browser, on an Apple M4 Pro with vsync
 lifted. "Difference" is the mean per-channel pixel change (0 to 255) over sampled desktop views; two
-identical runs differ by about 0.3. Frame time noise is about 0.1 ms median. The phone figures are a
+identical runs differ by about 0.3. These technique differences were measured on desktop views only;
+no per-technique phone captures were made. Frame time noise is about 0.1 ms median. The phone figures are a
 390 x 844 emulation on the same Mac, not a phone.
 
 | # | Technique | Result | Evidence and cost |
@@ -69,8 +73,9 @@ identical runs differ by about 0.3. Frame time noise is about 0.1 ms median. The
 | Mobile code in `dist`, gzip | 200 KB | 594 KB, the difference loads only on `/explore` |
 
 Frame times are uncapped, on the same Apple M4 Pro, with the original build and the final build
-measured alternately over the same 9 desktop and 9 phone-layout views, two runs each. The gain comes
-mainly from switching bloom off.
+measured alternately over the same 9 desktop and 9 phone-layout views, two runs each. The cause of
+the gain was not isolated: switching bloom off accounts for only about 0.2 ms in the technique runs.
+These timings were taken before the final tower-glass change, which alters constants only.
 
 Mobile, cold load, Chromium emulation: Home 672 KB, `/walk` 1144 KB, `/explore` 1236 KB. On a
 throttled connection (1.6 Mbit/s, 150 ms) with a 4x slower CPU, the tower appears after 6.1 s.
@@ -86,11 +91,17 @@ report it. KTX2/Basis was not evaluated for the tower: its only texture is a 98 
 | Suite | Result |
 |---|---|
 | `web`, desktop, tablet and mobile projects (210 cases, SwiftShader) | 184 passed, 22 skipped by design, 4 failed |
-| `mobile`, three Chromium phone sizes and one WebKit project (88 cases) | 88 passed |
+| `mobile`, three Chromium phone sizes and one WebKit project (92 cases) | 92 passed |
 
 Three of the four `web` failures are the long-task test (below). The fourth was a layout assertion
 added in this work that was wrong for tablet width; it was corrected and then passed on all three
-projects. The full `web` suite was not run again after that test-only change.
+projects.
+
+The full `web` suite ran before the last tower glass change (`4cc36f8`) and was not run again in
+full. After that change, `tests/curv.spec.ts` and the first test in `tests/interior.spec.ts` ran on
+all three projects: 30 passed, 3 skipped by design. An earlier full run, stopped part way, had one
+failure in that interior test on desktop. It passed on this rerun. The cause of the failure was not
+investigated.
 
 - WebKit (Playwright build 2388) and Chromium script: desktop load, control panel, `/explore` in
   portrait, landscape and reduced motion, context loss and recovery, repeated visits, an aborted
@@ -142,7 +153,6 @@ final realism and testing pass.
 - Improve glass, vegetation, ground and neighbouring buildings. This probably needs texture work and
   reference photographs.
 - The mobile 3D view has no sun shafts, ambient occlusion pass or colour grade.
-- Some content pages on mobile still say "Enter 3D Walkthrough" for the photo walkthrough.
 - Fix or re-scope the long-task test.
 - Approvals before any public release: see
   [ASSETS_AND_APPROVALS.md](../../mobile/docs/ASSETS_AND_APPROVALS.md), which now includes the
@@ -158,7 +168,7 @@ cd mobile && npx playwright test                        # add WEBKIT=1 for the W
 cd web && node tools/capture.mjs http://127.0.0.1:4173/ /tmp/shots --uncapped   # with `npm run preview` running
 ```
 
-Compare looks with `?fx=-balance,-foliage`, `?fx=-softsky,-cityglass`, `?fx=bloom` or `?fx=-gtao`.
+Compare looks with `?fx=-balance,-foliage`, `?fx=-softsky,-cityglass,-sheen`, `?fx=bloom` or `?fx=-gtao`.
 
 Screenshots are in `deliverables/redesign/` (not tracked by Git). The `techniques-*` and
 `glare-shafts-bloom` sheets were made before the sky change.
@@ -173,5 +183,7 @@ Screenshots are in `deliverables/redesign/` (not tracked by Git). The `technique
 - `9c5c8fa` Mobile: clear the 3D failure screen and make Try again visible
 - `978c701` Rendering: finer sky, bluer neighbour glass, and correct output colour on the mobile 3D view
 - `e18fd78` Tests: tablet disclaimer layout check; report geometry and texture counts on the mobile 3D view
+- `e7cc870` Docs: results of the redesign, and mobile notes for the 3D view
+- `4cc36f8` Rendering: stronger sky sheen on the tower glass; mobile: readable map credit and clearer walkthrough labels
 
-This document and the mobile documentation updates are committed after these.
+This update to the document is committed after these.
