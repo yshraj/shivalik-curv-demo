@@ -334,13 +334,16 @@ test.describe('persistent disclaimer', () => {
     expect(Math.abs(b.x - a.x) + Math.abs(b.y - a.y)).toBeLessThan(1);
   });
 
-  test('mobile and tablet layout keep it inside safe areas and clear of the controls', async ({ page, isMobile }) => {
+  test('mobile and tablet layout keep it inside safe areas and clear of the controls', async ({ page }) => {
     await ready(page);
     const R = await rects(page);
     const d = R.d!;
-    if (isMobile || R.vw < 1200) {
-      // narrow layouts give it the bottom edge, under the options button
+    if (R.vw <= 640) {
+      // phone widths give it the bottom edge, under the options button
       expect(d.y).toBeGreaterThanOrEqual(R.opts!.y + R.opts!.h);
+    } else {
+      // wider layouts share the bottom row: the disclaimer on the left, the button on the right
+      expect(overlap(d, R.opts!)).toBe(false);
     }
     expect(d.w).toBeLessThanOrEqual(R.vw - 32 + 0.5);
     expect(d.x).toBeGreaterThanOrEqual(15.5);
