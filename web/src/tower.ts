@@ -131,8 +131,11 @@ function build(root: Group): Tower {
    * it is washed from below by the podium uplighting, so the glow has to fall off
    * with height and keep a warm cast, or the tower reads as a lit cage.
    */
-  const frame = new MeshStandardMaterial({ color: new Color('#eeece6'), roughness: 0.48, metalness: 0.02 });
-  frame.customProgramCacheKey = () => `curv-frame-${+fx('facade')}${+fx('frame')}`;
+  // ?fx=exomat: a slightly warmer, darker, rougher white for the exoskeleton (test only, default off)
+  const frame = new MeshStandardMaterial(fx('exomat')
+    ? { color: new Color('#d9d5cc'), roughness: 0.6, metalness: 0.0 }
+    : { color: new Color('#eeece6'), roughness: 0.48, metalness: 0.02 });
+  frame.customProgramCacheKey = () => `curv-frame-${+fx('facade')}${+fx('frame')}${+fx('exomat')}`;
   frame.onBeforeCompile = (sh) => {
     sh.uniforms.uWash = u.uWash;
     sh.uniforms.uWashCol = u.uWashCol;

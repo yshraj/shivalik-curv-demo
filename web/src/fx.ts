@@ -22,7 +22,8 @@ const DEFAULT_ON = [
   'exo',
 ] as const;
 // `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
-const DEFAULT_OFF = ['bloom'] as const;
+// `exomat` is a test-only exoskeleton material (warmer, darker, rougher white); off until chosen.
+const DEFAULT_OFF = ['bloom', 'exomat'] as const;
 export type FxName = (typeof DEFAULT_ON)[number] | (typeof DEFAULT_OFF)[number];
 
 export function parseFx(search: string): (name: FxName) => boolean {
