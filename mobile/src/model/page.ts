@@ -77,6 +77,9 @@ export async function renderModel({ root, url }: RouteContext): Promise<void> {
   const fail = (msg: string, retry: boolean) => {
     q("[data-load]").hidden = true;
     q("[data-fail]").hidden = false;
+    hint.hidden = true;
+    q("[data-sheet]").hidden = true;
+    q("[data-spots]").hidden = true;
     q("[data-fail-text]").textContent = msg;
     q("[data-retry]").hidden = !retry;
   };

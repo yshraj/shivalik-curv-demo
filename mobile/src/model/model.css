@@ -93,7 +93,9 @@
 .model-bar span { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: 0 50%; transition: transform 200ms; }
 .model-fail { align-content: center; padding-bottom: 180px; }
 .model-fail p { max-width: 34ch; margin: 0; }
+.model-fail .btn-primary { background: #f3f1ec; color: var(--ink); }
 .model-fail .btn-ghost { color: var(--ink); }
+.sheet[hidden], .model-spots[hidden] { display: none; }
 
 @media (orientation: landscape) and (max-height: 520px) {
   .sheet { left: auto; width: 340px; margin: 0; }
