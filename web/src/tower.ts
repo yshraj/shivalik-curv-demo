@@ -218,7 +218,7 @@ float cvBay = floor(cvRoomU);
 float cvLu = fract(cvRoomU) * 4.35;                // metres along the room
 // Spandrel: opaque dark panel over the slab edge (bottom 0.8 m) and the ceiling void (top 0.45 m).
 // ESTIMATED sizes; tuned against the INI renders.
-float cvSpan = 1.0 - smoothstep(0.78, 0.82, cvLv) * (1.0 - smoothstep(${F2F} - 0.47, ${F2F} - 0.43, cvLv));
+float cvSpan = ${fx('spandrel') ? `1.0 - smoothstep(0.78, 0.82, cvLv) * (1.0 - smoothstep(${F2F} - 0.47, ${F2F} - 0.43, cvLv))` : '0.0'};
 diffuseColor.rgb = mix(diffuseColor.rgb, ${fx('sheen') ? 'vec3(0.09, 0.13, 0.2)' : 'vec3(0.06, 0.085, 0.13)'}, cvSpan);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.058), cvLines * 0.85);
 // one id per glass pane: mullion bay across, floor up
@@ -333,7 +333,7 @@ ${glazing ? GLAZING_ROOM : ''}
       } else console.warn('glass probe: envmap shader chunk changed, using the sky reflection');
     }
   };
-  glass.customProgramCacheKey = () => `curv-glass-${+fx('sheen')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
+  glass.customProgramCacheKey = () => `curv-glass-${+fx('sheen')}${+fx('spandrel')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
   if (fx('band')) {
@@ -381,6 +381,8 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
     const src = Array.isArray(m.material) ? m.material[0] : m.material;
     const rep = mats[src.name];
     if (rep) { m.material = rep; src.dispose(); }
+    // Diagnostic: ?fx=-exo hides the white exoskeleton (members and ring beams) to test the stripe source
+    if (src.name === 'CURV_Frame_White' && !fx('exo')) m.visible = false;
     // opaque glass is a solid surface now, so the tower casts a solid shadow
     m.castShadow = true;
     m.receiveShadow = true;

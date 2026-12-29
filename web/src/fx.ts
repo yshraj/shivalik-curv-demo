@@ -16,6 +16,10 @@ const DEFAULT_ON = [
   'gtao',
   // Matched against the architect's renders: fine broken cloud and blue glass neighbours
   'softsky', 'cityglass', 'sheen',
+  // Diagnostic: opaque spandrel bands on the tower glass (?fx=-spandrel to test the banding cause)
+  'spandrel',
+  // Diagnostic: the white exoskeleton (members and ring beams); ?fx=-exo hides it
+  'exo',
 ] as const;
 // `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
 const DEFAULT_OFF = ['bloom'] as const;
