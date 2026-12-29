@@ -11,8 +11,12 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$OUT"
 
+# CPU, fixed threads and seed (see bake_lightmaps.py docstring). Writes the lightmap-only reference and the UV0 export.
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python modeling/scripts/bake_lightmaps.py -- \
-  --glb web/public/models/curv.glb --out-dir "$TMP" --tmp-glb "$TMP/curv_lm_tmp.glb"
+  --glb web/public/models/curv.glb --out-dir "$TMP" --tmp-glb "$TMP/curv_lm_tmp.glb" --uv0-glb "$TMP/curv_lm_uv0_tmp.glb"
 
-node modeling/scripts/make_lm_glb.mjs "$TMP/curv_lm_tmp.glb" web/public/models/curv.glb "$OUT/curv_lm.glb" \
+node modeling/scripts/make_lm_glb.mjs "$TMP/curv_lm_uv0_tmp.glb" web/public/models/curv.glb "$OUT/curv_lm.glb" \
   "$TMP/atlas_a_2048.rgb" "$TMP/atlas_b_1024.rgb" "$OUT" 2048 1024
+
+# normal correspondence: the Draco output against the lightmap-only reference, matched geometrically
+node modeling/scripts/uv0_normal_diag.mjs "$TMP/curv_lm_tmp.glb" "$OUT/curv_lm.glb" --tolerant

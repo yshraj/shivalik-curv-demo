@@ -20,8 +20,15 @@ What it does (geometry is never edited; only a second UV layer is added):
      A white Lambertian under uniform radiance 1 renders 1.0, so every channel is already 0..1.
   4. Writes raw 8-bit RGB buffers, top row first (glTF orientation), gamma 2.2 encoded. Node converts them to WebP
      (scripts/make_lm_glb.mjs). The runtime decodes with pow(x, 2.2) and samples TEXCOORD_1 with flipY off.
-  5. Recreates the nine CURV_* materials without images and exports an intermediate GLB to --tmp-glb.
-     make_lm_glb.mjs renames the single UV layer to TEXCOORD_1, Draco-compresses, and checks the result.
+  5. Recreates the nine CURV_* materials without images and exports an intermediate GLB to --tmp-glb
+     (lightmap only, the reference for the normal check).
+  6. Adds UV0 (per-face planar projection in world metres / tile size, UV_TILE below) and re-exports to
+     --uv0-glb with UV0 first and the lightmap second, so the exporter writes TEXCOORD_0 and TEXCOORD_1.
+     The lightmap values are copied unchanged. make_lm_glb.mjs Draco-compresses and checks the result.
+
+Determinism: CPU, fixed 14 threads, seed 0, animated seed off, adaptive sampling off (see --threads). Two
+identical runs were bit-identical on CPU in investigation 04; Metal GPU runs differed. Not tested: other
+thread counts and adaptive sampling on CPU.
 """
 import bpy
 import bmesh
@@ -49,7 +56,9 @@ def parse_args():
     p.add_argument("--ao-distance", type=float, default=3.0)
     p.add_argument("--gap-px", type=float, default=12.0)
     p.add_argument("--bake-margin-px", type=int, default=12)
-    p.add_argument("--device", default="GPU")
+    p.add_argument("--device", default="CPU", help="CPU is the reproducible choice; GPU (Metal) is not bit-stable")
+    p.add_argument("--threads", type=int, default=14, help="fixed Cycles thread count for reproducible CPU bakes")
+    p.add_argument("--uv0-glb", default=None, help="second export with UV0 added (TEXCOORD_0), lightmap second")
     p.add_argument("--only", default="", help="comma list of object-name prefixes (testing only)")
     p.add_argument("--passes", default="AO,SKY,GROUND")
     return p.parse_args(argv)
@@ -321,6 +330,45 @@ def vertex_bake(o, rgb, radius=5.0):
     print(f"vertex bake {o.name}: {len(centres)} lit faces, mean {out.mean(0).round(3)}, sd {out.std(0).round(3)}")
 
 
+# UV0 tile size per material, metres. A tile is the world size that one 0..1 repeat covers.
+UV0_TILE = {"CURV_Slab": 4.0, "CURV_Core": 4.0, "CURV_Frame_White": 1.5, "CURV_Frame_DarkMetal": 1.0,
+            "CURV_Glass": 3.0, "CURV_Paving": 2.0, "CURV_Accent_Warm": 2.0, "CURV_Roof": 4.0, "CURV_Sculpture": 2.0}
+
+
+def add_uv0(objs):
+    """Add UV0 as the first UV layer and keep the lightmap as the second. Corner order is unchanged, so positions,
+    normals and the lightmap values are unchanged. UV0 is planar: each face projects onto the plane of its
+    dominant normal axis, in world metres divided by the tile size. Seams fall where the projection changes,
+    and the normal check (modeling/scripts/uv0_normal_diag.mjs) confirms the normals did not move."""
+    for o in objs:
+        me = o.data
+        tile = UV0_TILE.get(material_name_of(o.name), 2.0)
+        m = o.matrix_world
+        nloops = len(me.loops)
+        lm = [0.0] * (2 * nloops)
+        me.uv_layers["Lightmap"].data.foreach_get("uv", lm)
+        for uvl in list(me.uv_layers):
+            me.uv_layers.remove(uvl)
+        uv0 = [0.0] * (2 * nloops)
+        for poly in me.polygons:
+            n = (m.to_3x3() @ poly.normal).normalized()
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for li in poly.loop_indices:
+                c = m @ me.vertices[me.loops[li].vertex_index].co
+                if az >= ax and az >= ay:
+                    u, v = c.x, c.y
+                elif ax >= ay:
+                    u, v = c.y, c.z
+                else:
+                    u, v = c.x, c.z
+                uv0[2 * li], uv0[2 * li + 1] = u / tile, v / tile
+        a = me.uv_layers.new(name="UV0")
+        a.data.foreach_set("uv", uv0)
+        b = me.uv_layers.new(name="Lightmap")
+        b.data.foreach_set("uv", lm)
+        me.update()
+
+
 def main():
     args = parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -335,6 +383,12 @@ def main():
         d.use = d.type in ("METAL", "CPU")
     sc.cycles.use_denoising = True
     sc.cycles.denoiser = "OPENIMAGEDENOISE"
+    # reproducibility: fixed threads, fixed seed, no animated seed, no adaptive sampling
+    sc.render.threads_mode = "FIXED"
+    sc.render.threads = args.threads
+    sc.cycles.seed = 0
+    sc.cycles.use_animated_seed = False
+    sc.cycles.use_adaptive_sampling = False
     sc.cycles.max_bounces = 4
     sc.cycles.diffuse_bounces = 4
     sc.cycles.glossy_bounces = 0
@@ -424,6 +478,15 @@ def main():
                               export_draco_mesh_compression_enable=False, export_apply=False,
                               export_cameras=False, export_lights=False)
     print("exported", args.tmp_glb)
+
+    if args.uv0_glb:
+        add_uv0(objs)
+        select_only(objs)
+        bpy.ops.export_scene.gltf(filepath=args.uv0_glb, export_format="GLB", use_selection=True,
+                                  export_texcoords=True, export_normals=True, export_attributes=True,
+                                  export_materials="EXPORT", export_draco_mesh_compression_enable=False,
+                                  export_apply=False, export_cameras=False, export_lights=False)
+        print("exported", args.uv0_glb)
 
 
 if __name__ == "__main__":

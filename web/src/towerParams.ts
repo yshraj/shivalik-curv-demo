@@ -32,6 +32,7 @@ export const TOWER_PARAMS = {
   outlinePoints: P.plate.outline_points,
   mullionSpacing: P.exoskeleton.mullion_spacing_m.value,
   ringBeamDepth: P.exoskeleton.ring_beam_depth_m.value,
+  ringBeamOutset: P.exoskeleton.ring_beam_outset_m.value,
   spineFrac: P.exoskeleton.spine_frac.value as number[],
   bandFloor: P.feature_band.approx_floor.value,
   bandLouvres: P.feature_band.louvres,

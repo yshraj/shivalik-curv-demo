@@ -1,0 +1,17 @@
+{
+  "_doc": "Single source of truth for the benchmark cameras. Positions are in the three.js scene space: y up, tower at the origin, +x east, +z south, metres. fov is the vertical field of view in degrees. Both web/tools/cams.mjs (--set=benchmark) and modeling/scripts/cycles_benchmark.py read this file. Aspect is 16:10 (1440x900 in the browser, 3840x2400 in Cycles).",
+  "aspect": [16, 10],
+  "views": {
+    "hero":         { "title": "1 Full tower hero",              "p": [150, 70, 190], "t": [0, 58, 0],   "fov": 38 },
+    "glass_close":  { "title": "2 Glass facade close-up",        "p": [34, 40, 46],   "t": [0, 52, 0],   "fov": 34 },
+    "exo_close":    { "title": "3 Exoskeleton and facade",       "p": [60, 52, 62],   "t": [8, 54, 8],   "fov": 26 },
+    "ground_tower": { "title": "4 Ground-level tower",           "p": [62, 1.7, 100], "t": [0, 40, 0],   "fov": 58 },
+    "neighbours":   { "title": "5 Tower with surrounding buildings", "p": [330, 90, 330], "t": [10, 35, 0], "fov": 48 },
+    "aerial":       { "title": "6 Aerial context",               "p": [300, 280, 340], "t": [0, 20, 0],  "fov": 42 }
+  },
+  "time_of_day": {
+    "day":    { "sun_az": 228, "sun_el": 42 },
+    "golden": { "sun_az": 276, "sun_el": 6.5 },
+    "dusk":   { "sun_az": 291, "sun_el": 1.2 }
+  }
+}

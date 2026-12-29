@@ -1,15 +1,15 @@
 // Fixed-camera visual baseline. Usage (from web/):
-//   node tools/cams.mjs <baseUrl> <outDir> [--q=fx=...] [--dev=desk|phone] [--tods=0,1] [--views=a,b]
+//   node tools/cams.mjs <baseUrl> <outDir> [--q=fx=...] [--dev=desk|phone] [--tods=0,1] [--views=a,b] [--set=benchmark]
 // Needs ?debug=1 (exposes __curvDebug.setFreeCam / setTodInstant). Writes <view>_<tod>.png at full device resolution.
 import { chromium } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 const [, , base = 'http://127.0.0.1:4190/', out = 'shots/cams', ...rest] = process.argv;
 const opt = Object.fromEntries(rest.map((a) => { const [k, ...v] = a.replace(/^--/, '').split('='); return [k, v.join('=')]; }));
 const dev = opt.dev ?? 'desk';
 const tods = (opt.tods ?? '0,1').split(',').map(Number);
 const TOD = ['day', 'golden', 'dusk', 'night'];
 // three.js space: y up, tower at origin, roof about 120 m
-const VIEWS = {
+let VIEWS = {
   hero: { p: [150, 70, 190], t: [0, 58, 0], fov: 38 },
   glass_close: { p: [34, 40, 46], t: [0, 52, 0], fov: 34 },
   glass_mid: { p: [110, 62, 120], t: [0, 62, 0], fov: 22 },
@@ -18,6 +18,11 @@ const VIEWS = {
   road_ground: { p: [-40, 1.7, 60], t: [-10, 0, 0], fov: 55 },
   neighbours: { p: [330, 90, 330], t: [10, 35, 0], fov: 48 },
 };
+// --set=benchmark: use the shared fixed cameras (modeling/benchmark/cameras.json) so Cycles and three.js see the same views
+if (opt.set === 'benchmark') {
+  const cj = JSON.parse(readFileSync(new URL('../../modeling/benchmark/cameras.json', import.meta.url), 'utf8'));
+  VIEWS = Object.fromEntries(Object.entries(cj.views).map(([k, v]) => [k, { p: v.p, t: v.t, fov: v.fov }]));
+}
 const views = opt.views ? opt.views.split(',') : Object.keys(VIEWS);
 const DEV = {
   desk: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
@@ -33,6 +38,8 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const q = `debug=1${opt.q ? `&${opt.q}` : ''}`;
 await page.goto(`${base}?${q}`);
 await page.waitForFunction(() => window.__curv && (window.__curv.contextReady || window.__curv.failed), null, { timeout: 180000 });
+// benchmark captures are clean: hide every DOM overlay, keep only the WebGL canvas
+if (opt.set === 'benchmark' || opt.clean === '1') await page.addStyleTag({ content: 'body > *:not(#gl){display:none !important}' });
 await page.waitForTimeout(3000);
 const written = [];
 for (const t of tods) {

@@ -1,7 +1,9 @@
 // Finalise the V8 lightmap model.
-// node make_lm_glb.mjs <blender_tmp.glb> <original curv.glb> <out curv_lm.glb> <atlas_a.rgb> <atlas_b.rgb> <outdir> <resA> <resB>
-// - renames the single exported UV layer (TEXCOORD_0) to TEXCOORD_1, geometry untouched
-// - Draco with >= 14-bit texcoords, checks triangle counts, per-material bounds and attribute set against the original
+// node make_lm_glb.mjs <blender_uv0_tmp.glb> <original curv.glb> <out curv_lm.glb> <atlas_a.rgb> <atlas_b.rgb> <outdir> <resA> <resB>
+// - input has UV0 as TEXCOORD_0 (planar, added by bake_lightmaps.py add_uv0) and the lightmap as TEXCOORD_1.
+//   Both sets are kept. Every primitive must have both, because a TEXCOORD_1 without TEXCOORD_0 fails glTF-Validator.
+// - Draco with 16-bit texcoords (UV0 runs to tens of tiles, so 14 bits would step about 1 cm), checks triangle
+//   counts, per-material bounds and attribute set against the original
 // - converts the low-detail RGB atlas (top row first) to curv_lm_b.webp; atlas A is only used for vertex_bake
 // The original curv.glb is only read, never written. Run through modeling/scripts/bake.sh (`npm run bake`); packages come from the root package.json.
 import fs from 'node:fs';
@@ -46,18 +48,16 @@ for (const mat of doc.getRoot().listMaterials()) {
   const n = mat.getName();
   if (/^CURV_.+\.\d{3}$/.test(n)) mat.setName(n.replace(/\.\d{3}$/, ''));
 }
-// rename the lightmap UV set, drop any leftover TEXCOORD_0 that is not used by a material
+// Both UV sets must be present on every primitive, and must be the expected layers (UV0 first, lightmap second)
 for (const mesh of doc.getRoot().listMeshes()) {
   for (const prim of mesh.listPrimitives()) {
-    const t0 = prim.getAttribute('TEXCOORD_0');
-    if (t0) {
-      prim.setAttribute('TEXCOORD_1', t0);
-      prim.setAttribute('TEXCOORD_0', null);
+    if (!prim.getAttribute('TEXCOORD_0') || !prim.getAttribute('TEXCOORD_1')) {
+      throw new Error(`${mesh.getName()}: primitive needs both TEXCOORD_0 (UV0) and TEXCOORD_1 (lightmap)`);
     }
   }
 }
 // no dedup()/prune(): dedup merges the identical default materials, and prune() drops TEXCOORD_1 (no texture uses it)
-await doc.transform(draco({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 14, quantizeGeneric: 10 }));
+await doc.transform(draco({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 16, quantizeGeneric: 10 }));
 await io.write(outGlb, doc);
 
 // verify the written file against the original
@@ -70,7 +70,7 @@ for (const k of Object.keys(origSum)) {
   if (!b) { ok = false; rows.push(`MISSING ${k}`); continue; }
   const dtris = b.tris - a.tris;
   const dbounds = Math.max(...[0, 1, 2].map((i) => Math.max(Math.abs(a.min[i] - b.min[i]), Math.abs(a.max[i] - b.max[i]))));
-  const hasLm = b.attrs.has('TEXCOORD_1');
+  const hasLm = b.attrs.has('TEXCOORD_1') && b.attrs.has('TEXCOORD_0');
   const vtx = k === 'CURV_Frame_White';
   if (dtris !== 0 || dbounds > 0.02 || !hasLm || (vtx && !b.attrs.has('_BAKE'))) ok = false;
   rows.push(`${k}: tris ${a.tris}->${b.tris} bounds dev ${dbounds.toFixed(4)} m TEXCOORD_1 ${hasLm}${b.attrs.has('_BAKE') ? ' _BAKE' : ''}`);

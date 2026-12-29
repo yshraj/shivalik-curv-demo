@@ -3,17 +3,22 @@
  * the mobile 3D view both use this, so a lighting change reaches both.
  */
 import {
-  Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshStandardMaterial, PCFShadowMap, PlaneGeometry,
+  Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PlaneGeometry,
   PMREMGenerator, Scene, Vector3, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { setBakeLight } from './bake';
 import { TOWER, type Quality } from './config';
 import type { Context } from './context';
-import { fx } from './fx';
+import { fx, glassVariant } from './fx';
 import { Sky } from './sky';
 import { buildSkyline } from './skyline';
 import { makeState, sampleTod, TM_GAIN } from './tod';
 import type { Tower } from './tower';
+
+/** Radiance multiplier for the unlit env-probe ground: sunlit paving reflects roughly sun-lit irradiance, not hemisphere ambient. */
+function groundRadiance(st: { sunInt: number; hemiInt: number; night: number }): number {
+  return (1.2 + st.sunInt * 0.35 + st.hemiInt) * (1 - 0.9 * st.night);
+}
 
 export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality, toneMap = 'aces') {
   renderer.shadowMap.enabled = true;
@@ -54,7 +59,9 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   envScene.add(sky.envMesh);
   // Without a floor the probe reflects sky in every direction, so glass lights up
   // from below and loses the dark lower half that real curtain wall always has.
-  const envFloorMat = new MeshStandardMaterial({ color: new Color('#6d6a60'), roughness: 1 });
+  // V9: unlit, so the reflected ground has real radiance. The old lit floor had no lights in the env scene and
+  // rendered black, which is why the lower curtain wall mirrored a black void instead of sunlit ground.
+  const envFloorMat = new MeshBasicMaterial({ color: new Color('#6d6a60') });
   const envFloor = new Mesh(new PlaneGeometry(400, 400), envFloorMat);
   envFloor.rotation.x = -Math.PI / 2;
   envFloor.position.y = -6;
@@ -88,7 +95,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
       renderer.toneMappingExposure = st.exposure * (gain.day + (gain.night - gain.day) * st.night);
       scene.environmentIntensity = st.envInt;
       sky.set(sunDir, st);
-      envFloorMat.color.copy(st.hemiGround).lerp(st.fog, 0.35);
+      envFloorMat.color.copy(st.hemiGround).lerp(st.fog, 0.35).multiplyScalar(glassVariant === 0 ? 1 : groundRadiance(st));
       tower?.setNight(st.glow, st.washInt, st.facadeWash);
       // golden: a low sun before night takes over
       tower?.setSun(renderer, sunDir, Math.min(1, Math.max(0, (30 - st.sunEl) / 22)) * (1 - st.night));
