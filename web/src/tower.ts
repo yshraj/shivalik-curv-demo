@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { TOWER } from './config';
 import { mark } from './perf';
-import { fx } from './fx';
+import { fx, glassVariant as GV } from './fx';
 import { slabY, TOWER_PARAMS } from './towerParams';
 import { TowerShadow } from './towershadow';
 import { GLAZING_DECL, GLAZING_MAP, GLAZING_REFLECT, GLAZING_ROOM } from './glazing';
@@ -184,9 +184,17 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
   // (interior mapping) and mixed with the Fresnel reflection, never with the scene behind.
   // ior 1.8 gives normal-incidence reflectance F0 ~ 0.08 (coated low-e is 0.08 to 0.15);
   // specularColor tints the reflection blue-grey. Both are ESTIMATED against the INI renders.
-  const glass = new MeshPhysicalMaterial({
+  // Exterior-realism variants (?glass=a|b|c|d). `a` is the V8 material above. `b`+ model coated low-e glass:
+  // clear glass F0 is 0.04 (ior 1.5); the coating lifts normal-incidence reflectance to about 0.14, and
+  // Fresnel then drives it to 1 at grazing angles. The albedo is a dark neutral blue-grey (what is
+  // transmitted into a dim room), not a saturated blue: colour comes from the reflected sky and city.
+  const glass = new MeshPhysicalMaterial(GV === 0 ? {
     color: new Color(fx('panes') ? '#3c4e66' : '#2b4670'), roughness: 0.05, metalness: 0,
     ior: 1.8, specularIntensity: 1, specularColor: new Color(fx('panes') ? '#d3dde8' : '#c4d6ea'),
+    transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
+  } : {
+    color: new Color('#1c2a36'), roughness: 0.04, metalness: 0,
+    ior: 1.5, specularIntensity: 1, specularColor: new Color().setRGB(3.25, 3.4, 3.55),
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   });
   const glazing = fx('glazing');
@@ -222,8 +230,16 @@ float cvLu = fract(cvRoomU) * 4.35;                // metres along the room
 // Spandrel: opaque dark panel over the slab edge (bottom 0.8 m) and the ceiling void (top 0.45 m).
 // ESTIMATED sizes; tuned against the INI renders.
 float cvSpan = ${fx('spandrel') ? `1.0 - smoothstep(0.78, 0.82, cvLv) * (1.0 - smoothstep(${F2F} - 0.47, ${F2F} - 0.43, cvLv))` : '0.0'};
-diffuseColor.rgb = mix(diffuseColor.rgb, ${fx('sheen') ? 'vec3(0.09, 0.13, 0.2)' : 'vec3(0.06, 0.085, 0.13)'}, cvSpan);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.058), cvLines * 0.85);
+${GV === 0 ? `diffuseColor.rgb = mix(diffuseColor.rgb, ${fx('sheen') ? 'vec3(0.09, 0.13, 0.2)' : 'vec3(0.06, 0.085, 0.13)'}, cvSpan);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.058), cvLines * 0.85);` : `// v2: spandrel is the same coated glass backed by an opaque frit, so it keeps the reflection and is only a touch
+// darker and greyer than the vision glass (a real spandrel is matched to the vision glass, not a black band).
+// Mullion and transom caps are thin: their contrast fades out as a line gets close to one pixel wide, which is
+// what removes the shimmering stripe read at distance.
+float cvPx = max(fwidth(cvArc), fwidth(vWPos.y));
+float cvLineFade = 1.0 - smoothstep(0.05, 0.3, cvPx);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.58, 0.62) + vec3(0.004, 0.005, 0.006), cvSpan);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.055, 0.062), cvLines * 0.55 * cvLineFade);
+cvLines *= cvLineFade;`}
 // one id per glass pane: mullion bay across, floor up
 float cvPane = floor((cvArc - 0.725) / 1.45);
 float cvBlind = 0.0;${panes ? `
@@ -238,8 +254,8 @@ diffuseColor.rgb *= 1.0 + (h21(vec2(cvPane, cvFl + 17.0)) - 0.5) * 0.16 * (1.0 -
 }` : ''}${glazing ? GLAZING_MAP(F2F) : ''}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>${glazing ? GLAZING_REFLECT : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.4, cvSpan);
-roughnessFactor = mix(roughnessFactor, 0.55, cvLines);${panes ? `
+roughnessFactor = mix(roughnessFactor, ${GV === 0 ? '0.4' : '0.09'}, cvSpan);
+roughnessFactor = mix(roughnessFactor, ${GV === 0 ? '0.55' : '0.35'}, cvLines);${panes ? `
 roughnessFactor += (h21(vec2(cvPane + 3.0, cvFl)) - 0.5) * 0.04 * (1.0 - cvLines) * (1.0 - cvSpan);` : ''}`)
       // G2: no two panes of a real curtain wall are coplanar, so reflections break up pane by pane.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${panes ? `
@@ -336,7 +352,7 @@ ${glazing ? GLAZING_ROOM : ''}
       } else console.warn('glass probe: envmap shader chunk changed, using the sky reflection');
     }
   };
-  glass.customProgramCacheKey = () => `curv-glass-${+fx('sheen')}${+fx('spandrel')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
+  glass.customProgramCacheKey = () => `curv-glass-v${GV}-${+fx('sheen')}${+fx('spandrel')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
   if (fx('band')) {

@@ -38,3 +38,13 @@ export function parseFx(search: string): (name: FxName) => boolean {
 }
 
 export const fx = parseFx(typeof location === 'undefined' ? '' : location.search);
+
+/**
+ * Exterior-realism glass variants, for controlled comparison: `?glass=a` is the V8 look, `b` a physically based
+ * coated glass (neutral dark tint, real Fresnel, softer analytic lines), `c` adds the exoskeleton's contact shadow
+ * and a matched spandrel, `d` adds controlled pane-to-pane variation. Default is `d` once chosen.
+ */
+export const glassVariant: 0 | 1 | 2 | 3 = (() => {
+  const v = (typeof location === 'undefined' ? '' : (new URLSearchParams(location.search).get('glass') ?? 'd')).toLowerCase();
+  return ({ a: 0, b: 1, c: 2, d: 3 } as const)[v as 'a' | 'b' | 'c' | 'd'] ?? 3;
+})();
