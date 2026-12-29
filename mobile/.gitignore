@@ -4,3 +4,5 @@ test-results
 playwright-report
 public/vendor/
 .preview.log
+public/models/
+public/draco/

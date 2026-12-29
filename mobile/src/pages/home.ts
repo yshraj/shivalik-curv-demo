@@ -18,7 +18,8 @@ export function renderHome({ root }: RouteContext): void {
       </div>
       <div class="hero-actions">
         <p class="lede">India's first twisted tower<sup><a href="#note-claim" aria-label="Footnote: developer's claim">*</a></sup></p>
-        <a class="btn btn-primary" href="/walk?stop=lobby" data-enter>Enter 3D Walkthrough</a>
+        <a class="btn btn-primary" href="/explore" data-link>Explore in 3D</a>
+        <a class="link-arrow" href="/walk?stop=lobby" data-enter>Look inside</a>
         <a class="link-arrow explore" href="/overview" data-link>Explore the project</a>
       </div>
     </section>

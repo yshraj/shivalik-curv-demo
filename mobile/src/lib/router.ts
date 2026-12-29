@@ -39,7 +39,7 @@ async function render(fromApp: boolean, restoreY?: number): Promise<void> {
   const url = currentUrl();
   const handler = resolve(url.pathname) ?? routes.get("/")!;
   const root = document.getElementById("app")!;
-  const scope = url.pathname.startsWith("/walk") ? "walk" : "page";
+  const scope = url.pathname.startsWith("/walk") || url.pathname.startsWith("/explore") ? "walk" : "page";
   document.body.dataset.route = scope;
   while (leaveHooks.length) leaveHooks.pop()!();
   root.innerHTML = "";
@@ -59,7 +59,8 @@ function titleFor(pathname: string): string {
     "/overview": "Overview | Shivalik CURV",
     "/architecture": "Architecture | Shivalik CURV",
     "/life": "Life and location | Shivalik CURV",
-    "/walk": "3D walkthrough | Shivalik CURV",
+    "/walk": "Photo walkthrough | Shivalik CURV",
+    "/explore": "3D model | Shivalik CURV",
   };
   return map[pathname.replace(/\/+$/, "") || "/"] ?? "Shivalik CURV";
 }

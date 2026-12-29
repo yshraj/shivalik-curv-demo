@@ -36,7 +36,8 @@ export function topbar(path: string, opts: { overHero?: boolean } = {}): string 
     </div>
     <nav aria-label="Pages">
       ${PAGES.map((p) => `<a href="${p.href}" data-link${p.href === path ? ' aria-current="page"' : ""}>${p.label}</a>`).join("\n      ")}
-      <a href="/walk?stop=lobby" data-walk-link>3D Walkthrough</a>
+      <a href="/explore" data-link>3D model</a>
+      <a href="/walk?stop=lobby" data-walk-link>Photo walkthrough</a>
     </nav>
   </div>`;
 }

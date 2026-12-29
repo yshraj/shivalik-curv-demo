@@ -12,6 +12,12 @@ route("/", renderHome);
 route("/overview", renderOverview);
 route("/architecture", renderArchitecture);
 route("/life", renderLife);
+route("/explore", async (ctx) => {
+  ctx.root.innerHTML = `<main class="walk is-loading" aria-busy="true" aria-label="3D model"><p class="walk-loading">Loading the 3D model</p></main>`;
+  const mod = await import("./model/page");
+  if (location.pathname !== "/explore") return;
+  await mod.renderModel(ctx);
+});
 route("/walk", async (ctx) => {
   // Show something at once: the chunk and stops.json take a moment on a deep link.
   ctx.root.innerHTML = `<main class="walk is-loading" aria-busy="true" aria-label="3D walkthrough"><p class="walk-loading">Loading the walkthrough</p></main>`;

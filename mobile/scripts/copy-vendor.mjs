@@ -13,3 +13,10 @@ for (const f of ["basis_transcoder.js", "basis_transcoder.wasm"]) {
   copyFileSync(join(src, f), join(dst, f));
 }
 console.log("transcoder copied to public/vendor/basis");
+
+// The 3D view uses the web app's tower model, its light bake and the Draco decoder.
+for (const [from, to] of [["models", ["curv_lm.glb", "curv_lm_b.webp"]], ["draco", ["draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"]]]) {
+  mkdirSync(join(root, "public", from), { recursive: true });
+  for (const f of to) copyFileSync(join(root, "../web/public", from, f), join(root, "public", from, f));
+}
+console.log("tower model and Draco decoder copied");
