@@ -136,15 +136,26 @@
 <aside id="disclaimer" aria-label="Disclaimer">Concept Visualization by OblivioX — Not an official Shivalik Group portal. Architectural renders &amp; brand marks belong to their respective owners.</aside>
 <div id="fail" hidden role="alert"><p id="failMsg">The model could not be loaded.</p><button id="retry" type="button">Try again</button></div>
 <nav id="ui" aria-label="View controls">
-  <div id="tod" role="radiogroup" aria-label="Time of day">
-    <span id="pill"></span>
-    <button type="button" role="radio" aria-checked="true" data-t="0">Day</button>
-    <button type="button" role="radio" aria-checked="false" data-t="1">Golden</button>
-    <button type="button" role="radio" aria-checked="false" data-t="2">Dusk</button>
-    <button type="button" role="radio" aria-checked="false" data-t="3">Night</button>
+  <div id="panel" hidden role="group" aria-label="Light and tour">
+    <p class="panel-h" id="todLabel">Time of day</p>
+    <div id="tod" role="radiogroup" aria-labelledby="todLabel">
+      <span id="pill"></span>
+      <button type="button" role="radio" aria-checked="true" data-t="0">Day</button>
+      <button type="button" role="radio" aria-checked="false" data-t="1">Golden</button>
+      <button type="button" role="radio" aria-checked="false" data-t="2">Dusk</button>
+      <button type="button" role="radio" aria-checked="false" data-t="3">Night</button>
+    </div>
+    <div id="panelScrub"></div>
+    <button id="tour" type="button" aria-pressed="false">Play guided tour</button>
+    <details id="about">
+      <summary>About this visualisation</summary>
+      <p>Concept Visualization by OblivioX. Not an official Shivalik Group portal. Architectural renders &amp; brand marks belong to their respective owners. Surroundings are partly illustrative.</p>
+    </details>
   </div>
+  <button id="opts" type="button" aria-expanded="false" aria-controls="panel">Light &amp; tour</button>
   <button id="reset" type="button" aria-label="Reset view">Reset view</button>
 </nav>
+<p id="hint" role="status" hidden></p>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

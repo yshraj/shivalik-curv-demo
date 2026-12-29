@@ -1,0 +1,102 @@
+/**
+ * Sun, sky, ambient fill, fog, image-based lighting and shadows for one scene. The desktop site and
+ * the mobile 3D view both use this, so a lighting change reaches both.
+ */
+import {
+  Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshStandardMaterial, PCFShadowMap, PlaneGeometry,
+  PMREMGenerator, Scene, Vector3, WebGLRenderTarget, type WebGLRenderer,
+} from 'three';
+import { setBakeLight } from './bake';
+import { TOWER, type Quality } from './config';
+import type { Context } from './context';
+import { fx } from './fx';
+import { Sky } from './sky';
+import { buildSkyline } from './skyline';
+import { makeState, sampleTod, TM_GAIN } from './tod';
+import type { Tower } from './tower';
+
+export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality, toneMap = 'aces') {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  scene.fog = new FogExp2(0xc4d4e1, 0.0003);
+
+  const sky = new Sky(q.cloudOctaves);
+  scene.add(sky.mesh);
+  const skyline = buildSkyline(); // H4: far silhouettes with aerial perspective
+  scene.add(skyline.group);
+
+  const sun = new DirectionalLight(0xffffff, 3);
+  sun.castShadow = true;
+  // S1: the shadow map is static and redrawn only on a time-of-day change, so desktop can afford 4096
+  const shadowSize = fx('shadow') && !q.mobile ? Math.max(4096, q.shadowMap) : q.shadowMap;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  const E = q.shadowExtent;
+  Object.assign(sun.shadow.camera, { left: -E, right: E, top: E, bottom: -E, near: 10, far: 1400 });
+  sun.shadow.bias = -0.00022;
+  if (fx('shadow')) sun.shadow.radius = q.mobile ? 1.6 : 2.6; // V7: PCF taps scale with radius, so the penumbra softens at no extra cost
+  sun.shadow.normalBias = 0.28;
+  sun.target.position.set(TOWER.cx, 40, TOWER.cz);
+  scene.add(sun, sun.target);
+  const hemi = new HemisphereLight(0xbcd6f0, 0x8b8777, 1);
+  scene.add(hemi);
+
+  // lightweight ground that exists from the first frame; the detailed city replaces its look when it arrives
+  const baseGround = new Mesh(new PlaneGeometry(14000, 14000), new MeshStandardMaterial({ color: new Color('#aaa291'), roughness: 1 }));
+  baseGround.rotation.x = -Math.PI / 2;
+  baseGround.position.y = -0.2;
+  baseGround.receiveShadow = true;
+  scene.add(baseGround);
+
+  // image-based lighting from the live sky
+  const pmrem = new PMREMGenerator(renderer);
+  const envScene = new Scene();
+  envScene.add(sky.envMesh);
+  // Without a floor the probe reflects sky in every direction, so glass lights up
+  // from below and loses the dark lower half that real curtain wall always has.
+  const envFloorMat = new MeshStandardMaterial({ color: new Color('#6d6a60'), roughness: 1 });
+  const envFloor = new Mesh(new PlaneGeometry(400, 400), envFloorMat);
+  envFloor.rotation.x = -Math.PI / 2;
+  envFloor.position.y = -6;
+  envScene.add(envFloor);
+  let envRT: WebGLRenderTarget | null = null;
+
+  const st = makeState();
+  const sunDir = new Vector3();
+
+  return {
+    sky, skyline, sun, hemi, baseGround, pmrem, st, sunDir,
+    get envRT() { return envRT; },
+    rebuildEnv() {
+      const next = pmrem.fromScene(envScene, 0, 0.1, 100, { size: q.envSize });
+      scene.environment = next.texture;
+      envRT?.dispose();
+      envRT = next;
+    },
+    /** Apply time of day `t` (0 day .. 3 night). The environment map is rebuilt by the caller. */
+    apply(t: number, tower: Tower | null, ctx: Context | null) {
+      sampleTod(t, st);
+      const az = (st.sunAz * Math.PI) / 180, el = (st.sunEl * Math.PI) / 180;
+      sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
+      sun.position.copy(sun.target.position).addScaledVector(sunDir, 600);
+      sun.color.copy(st.sunColor);
+      sun.intensity = st.sunInt;
+      hemi.color.copy(st.hemiSky); hemi.groundColor.copy(st.hemiGround); hemi.intensity = st.hemiInt;
+      (scene.fog as FogExp2).color.copy(st.fog);
+      (scene.fog as FogExp2).density = st.fogDensity;
+      const gain = TM_GAIN[toneMap];
+      renderer.toneMappingExposure = st.exposure * (gain.day + (gain.night - gain.day) * st.night);
+      scene.environmentIntensity = st.envInt;
+      sky.set(sunDir, st);
+      envFloorMat.color.copy(st.hemiGround).lerp(st.fog, 0.35);
+      tower?.setNight(st.glow, st.washInt, st.facadeWash);
+      // golden: a low sun before night takes over
+      tower?.setSun(renderer, sunDir, Math.min(1, Math.max(0, (30 - st.sunEl) / 22)) * (1 - st.night));
+      ctx?.setNight(st.glow, st.lamp);
+      skyline.update(st.fog, sunDir, st.night);
+      skyline.uniforms.uFogDensity.value = st.fogDensity;
+      setBakeLight(sunDir.y, st.night);
+      renderer.shadowMap.needsUpdate = true;
+    },
+  };
+}

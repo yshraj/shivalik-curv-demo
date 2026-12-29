@@ -1,9 +1,8 @@
 import '@fontsource-variable/inter';
 import './style.css';
-import { setBakeLight } from './bake';
 import {
-  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, Color, DirectionalLight, FogExp2, HalfFloatType, HemisphereLight, Mesh, MeshStandardMaterial,
-  Object3D, Frustum, Matrix4, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, ShaderChunk, Sphere, Texture, Vector2, Vector3,
+  ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, HalfFloatType, 
+  Object3D, Frustum, Matrix4, PerspectiveCamera, Scene, ShaderChunk, Sphere, Texture, Vector2, Vector3,
   WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -14,17 +13,17 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { detectQuality, TOWER } from './config';
-import { Sky } from './sky';
-import { makeState, sampleTod, TM_GAIN, TOD_COUNT } from './tod';
+import { TOD_COUNT } from './tod';
+import { createLighting } from './lighting';
 import { loadTower, warmDecoder, type Tower } from './tower';
 import { Loader, type Track } from './loader';
 import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
 import { installStory } from './story';
 import { installInterior } from './interior';
-import { buildSkyline, type Skyline } from './skyline';
 import type { Context } from './context';
 import { fx } from './fx';
+import { installHint } from './hint';
 import { CityProbe } from './probe';
 
 
@@ -102,9 +101,6 @@ renderer.info.autoReset = false;
 // Program creation must not stall on the link status query: with this off, compiles are queued to the GPU
 // process and run while the main thread keeps building. Turned back on once the first frame is up.
 renderer.debug.checkShaderErrors = false;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = PCFShadowMap;
-renderer.shadowMap.autoUpdate = false;
 
 // `?fx=fog`: height-dependent fog. The built-in fog depends on view distance only; here the factor is
 // raised near the ground and lowered with altitude, so the street level haze thickens while the tower
@@ -117,62 +113,17 @@ if (fx('fog')) {
 }
 
 const scene = new Scene();
-scene.fog = new FogExp2(0xc4d4e1, 0.0003);
 const camera = new PerspectiveCamera(32, 1, 1.5, 7000);
 const rig = new CameraRig(camera, q.mobile);
 
-const sky = new Sky(q.cloudOctaves);
-scene.add(sky.mesh);
-
-// H4: Far skyline silhouettes with aerial perspective
-const skyline: Skyline = buildSkyline();
-scene.add(skyline.group);
-
-const sun = new DirectionalLight(0xffffff, 3);
-sun.castShadow = true;
-// S1: the shadow map is static and redrawn only on a time-of-day change, so desktop can afford 4096
-const shadowSize = fx('shadow') && !q.mobile ? Math.max(4096, q.shadowMap) : q.shadowMap;
-sun.shadow.mapSize.set(shadowSize, shadowSize);
-const E = q.shadowExtent;
-Object.assign(sun.shadow.camera, { left: -E, right: E, top: E, bottom: -E, near: 10, far: 1400 });
-sun.shadow.bias = -0.00022;
-if (fx('shadow')) sun.shadow.radius = q.mobile ? 1.6 : 2.6; // V7: PCF taps scale with radius, so the penumbra softens at no extra cost
-sun.shadow.normalBias = 0.28;
-sun.target.position.set(TOWER.cx, 40, TOWER.cz);
-scene.add(sun, sun.target);
-const hemi = new HemisphereLight(0xbcd6f0, 0x8b8777, 1);
-scene.add(hemi);
-
-// lightweight ground that exists from the first frame; the detailed city replaces its look when it arrives
-const baseGround = new Mesh(new PlaneGeometry(14000, 14000), new MeshStandardMaterial({ color: new Color('#aaa291'), roughness: 1 }));
-baseGround.rotation.x = -Math.PI / 2;
-baseGround.position.y = -0.2;
-baseGround.receiveShadow = true;
-scene.add(baseGround);
-
-// image-based lighting from the live sky
-const pmrem = new PMREMGenerator(renderer);
-const envScene = new Scene();
-envScene.add(sky.envMesh);
-// Without a floor the probe reflects sky in every direction, so glass lights up
-// from below and loses the dark lower half that real curtain wall always has.
-const envFloorMat = new MeshStandardMaterial({ color: new Color('#6d6a60'), roughness: 1 });
-const envFloor = new Mesh(new PlaneGeometry(400, 400), envFloorMat);
-envFloor.rotation.x = -Math.PI / 2;
-envFloor.position.y = -6;
-envScene.add(envFloor);
-let envRT: WebGLRenderTarget | null = null;
-function rebuildEnv() {
-  const next = pmrem.fromScene(envScene, 0, 0.1, 100, { size: q.envSize });
-  scene.environment = next.texture;
-  envRT?.dispose();
-  envRT = next;
-}
+const light = createLighting(renderer, scene, q, tmName);
+const { sky, baseGround, pmrem, st, sunDir } = light;
 
 // G0 + G3: the glass reflects the sky map, then cross-fades to a captured city once the time of day settles
 const probe = fx('probe') && !q.mobile ? new CityProbe(renderer, pmrem, q.envSize, new Vector3(TOWER.cx, 45, TOWER.cz)) : null;
 let cityMap: Texture | null = null, cityFor = -1, cityMix = 0;
 function updateReflection(dt: number) {
+  const envRT = light.envRT;
   if (!tower || !envRT || !fx('probe')) return;
   if (probe && ctx && !todMoving && !scrubbing && !envDirty && cityFor !== todCur && !renderer.shadowMap.needsUpdate) {
     cityMap = probe.capture(scene, tower.group, sky.mesh);
@@ -197,7 +148,7 @@ composer.addPass(renderPass);
  * shadow line where a kerb meets a pavement is most of what reads as "photograph".
  */
 let gtao: GTAOPass | null = null;
-if (!q.mobile) {
+if (!q.mobile && fx('gtao')) {
   gtao = new GTAOPass(scene, camera, 1, 1);
   gtao.blendIntensity = 1;
   gtao.updateGtaoMaterial({
@@ -208,7 +159,7 @@ if (!q.mobile) {
   composer.addPass(gtao);
 }
 const bloom = new UnrealBloomPass(new Vector2(1, 1), 0.0, 0.62, 0.86);
-composer.addPass(bloom);
+if (fx('bloom')) composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // `?fx=shafts`: screen-space sun shafts. Bright pixels near the sun are smeared radially towards it; the tower and
 // trees block them naturally because they are dark. Strong with a low sun, almost off at noon and at night.
@@ -268,8 +219,6 @@ if (q.msaa === 0) composer.addPass(new SMAAPass());
 mark('post-ready');
 let tower: Tower | null = null;
 let ctx: Context | null = null;
-const st = makeState();
-const sunDir = new Vector3();
 const shaftSunP = new Vector3();
 const themeNight = () => document.documentElement.dataset.theme === 'night';
 let envDirty = true, lastEnv = 0;
@@ -298,36 +247,13 @@ function setTodScalar(t: number, final: boolean) {
 }
 
 function applyTod(t: number) {
-  sampleTod(t, st);
-  const az = (st.sunAz * Math.PI) / 180, el = (st.sunEl * Math.PI) / 180;
-  sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
-  sun.position.copy(sun.target.position).addScaledVector(sunDir, 600);
-  sun.color.copy(st.sunColor);
-  sun.intensity = st.sunInt;
-  hemi.color.copy(st.hemiSky); hemi.groundColor.copy(st.hemiGround); hemi.intensity = st.hemiInt;
-  (scene.fog as FogExp2).color.copy(st.fog);
-  (scene.fog as FogExp2).density = st.fogDensity;
-  const gain = TM_GAIN[tmName];
-  renderer.toneMappingExposure = st.exposure * (gain.day + (gain.night - gain.day) * st.night);
-  scene.environmentIntensity = st.envInt;
-  sky.set(sunDir, st);
-  envFloorMat.color.copy(st.hemiGround).lerp(st.fog, 0.35);
-  tower?.setNight(st.glow, st.washInt, st.facadeWash);
-  // golden: a low sun before night takes over
-  tower?.setSun(renderer, sunDir, Math.min(1, Math.max(0, (30 - st.sunEl) / 22)) * (1 - st.night));
-  ctx?.setNight(st.glow, st.lamp);
+  light.apply(t, tower, ctx);
   bloom.strength = st.bloom;
   if (gtao) gtao.blendIntensity = st.aoInt;
-  // H4: Update far skyline colors to match time of day
-  skyline.update(st.fog, sunDir, st.night);
-  setBakeLight(sunDir.y, st.night);
-  // H4: Pass fog density to skyline uniforms
-  skyline.uniforms.uFogDensity.value = st.fogDensity;
   const night = t > 1.8;
   if (night !== themeNight()) {
     if (night) document.documentElement.dataset.theme = 'night'; else delete document.documentElement.dataset.theme;
   }
-  renderer.shadowMap.needsUpdate = true;
   envDirty = true;
   diag.tod = t;
 }
@@ -356,6 +282,21 @@ todEl.addEventListener('keydown', (e) => {
   const n = Math.max(0, Math.min(TOD_COUNT - 1, cur + (e.key === 'ArrowRight' ? 1 : -1)));
   setTod(n); todBtns[n].focus(); e.preventDefault();
 });
+
+// Secondary settings live in one panel that opens on request.
+const optsBtn = $<HTMLButtonElement>('opts');
+const panel = $('panel');
+function setPanel(open: boolean) {
+  panel.hidden = !open;
+  optsBtn.setAttribute('aria-expanded', String(open));
+  // the pill is measured from laid-out buttons, so place it only once the panel is visible
+  if (open) placePill(todBtns.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+}
+optsBtn.addEventListener('click', () => setPanel(Boolean(panel.hidden)));
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { setPanel(false); optsBtn.focus(); } });
+addEventListener('pointerdown', (e) => { if (!panel.hidden && !$('ui').contains(e.target as Node)) setPanel(false); });
+$('tour').addEventListener('click', () => setPanel(false));
+installHint();
 
 const resetBtn = $('reset');
 resetBtn.addEventListener('click', () => {
@@ -413,18 +354,27 @@ canvas.addEventListener('keydown', (e) => {
 });
 
 // ---------- resize ----------
+let bloomScale = 1.0;
 function resize(scale = 1) {
   const w = Math.max(16, Math.round(innerWidth * scale)), h = Math.max(16, Math.round(innerHeight * scale));
   renderer.setSize(w, h, false);
   const dpr = renderer.getPixelRatio();
   composer.setSize(w, h);
   composer.setPixelRatio(dpr);
-  bloom.resolution.set(w, h);
-  gtao?.setSize(w, h);
+  sizePasses(w, h);
   camera.aspect = innerWidth / innerHeight;
   // narrow screens need a wider vertical FOV to keep the tower framed
   camera.updateProjectionMatrix();
   placePill(todBtns.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+}
+/**
+ * The composer resizes every pass to device pixels. AO stays at CSS pixels, and bloom honours the
+ * scale the performance monitor picked, so both are sized again after any composer resize.
+ */
+function sizePasses(w = innerWidth, h = innerHeight) {
+  const dpr = renderer.getPixelRatio();
+  bloom.setSize(w * dpr * bloomScale, h * dpr * bloomScale);
+  gtao?.setSize(w, h);
 }
 addEventListener('resize', () => resize());
 resize();
@@ -504,7 +454,7 @@ async function run() {
   let rendering = 0;
   const renderStep = (share: number) => P('rendering', (rendering += share));
   try {
-    if (!scene.environment) { applyTod(todCur); rebuildEnv(); envDirty = false; lastEnv = performance.now(); } // programs compile against the environment
+    if (!scene.environment) { applyTod(todCur); light.rebuildEnv(); envDirty = false; lastEnv = performance.now(); } // programs compile against the environment
     mark('env-ready');
     P('prepare', 1);
     const towerPart = (async () => {
@@ -513,7 +463,7 @@ async function run() {
       P('architecture', 1);
       if (t.group.parent !== scene) scene.add(t.group);
       applyTod(todCur); // lights the glazing and draws the fitted shadow before the first compile
-      if (envRT && fx('probe')) t.setReflection(envRT.texture, null, 0, st.envInt * st.glassEnv); // before compile
+      if (light.envRT && fx('probe')) t.setReflection(light.envRT.texture, null, 0, st.envInt * st.glassEnv); // before compile
       diag.ready = true; diag.phase = 'subject';
       mark('tower-in-scene');
       await compileFor(t.group);
@@ -607,7 +557,6 @@ addEventListener('pagehide', (e) => { if (!e.persisted) interior.dispose(); towe
  */
 const DPR_FLOOR = 0.85;
 let qualityLevel = 0;
-let bloomScale = 1.0;
 let gtaoEnabled = !!gtao;
 let last = performance.now(), emaDt = 1 / 60, slow = 0, fast = 0, clock = 0, frames = 0;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -628,7 +577,7 @@ function tick(now: number) {
   }
   if (scrubPending >= 0 && now - lastScrubApply > 100) { applyTod(scrubPending); lastScrubApply = now; scrubPending = -1; }
   if (envDirty && (scrubbing ? now - lastEnv > 100 : (now - lastEnv > (q.mobile ? 260 : 130) || !todMoving))) {
-    rebuildEnv(); envDirty = false; lastEnv = now;
+    light.rebuildEnv(); envDirty = false; lastEnv = now;
   }
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
@@ -691,7 +640,7 @@ function tick(now: number) {
       // Step 1: Reduce bloom resolution (half, then quarter)
       if (bloomScale > 0.5) {
         bloomScale = 0.5;
-        bloom.resolution.set(innerWidth * bloomScale, innerHeight * bloomScale);
+        sizePasses();
         slow = 0;
       }
       // Step 2: Disable GTAO on desktop
@@ -722,7 +671,7 @@ function tick(now: number) {
         fast = 0;
       } else if (bloomScale < 1.0) {
         bloomScale = 1.0;
-        bloom.resolution.set(innerWidth, innerHeight);
+        sizePasses();
         fast = 0;
       }
       qualityLevel = (bloomScale < 1 ? 1 : 0) + (!gtaoEnabled && gtao ? 1 : 0) + (cur < q.dprMax ? 1 : 0);
@@ -734,6 +683,7 @@ function tick(now: number) {
 function setDpr(v: number) {
   renderer.setPixelRatio(v);
   composer.setPixelRatio(v);
+  sizePasses();
   diag.dpr = renderer.getPixelRatio();
 }
 

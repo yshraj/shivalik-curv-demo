@@ -114,7 +114,7 @@ export function installStory(deps: StoryDeps): Story {
     b.type = 'button';
     b.dataset.stop = String(i);
     b.setAttribute('aria-label', `Stop ${i + 1} of ${STOP_COUNT}: ${c.title}`);
-    b.title = c.title;
+    b.dataset.label = c.title;
     b.addEventListener('click', () => goToStop(i));
     rail.append(b);
     return b;
@@ -133,7 +133,7 @@ export function installStory(deps: StoryDeps): Story {
     scrubOut = h('output', 'scrub-v', todName(Number(scrub.value)));
     scrubOut.setAttribute('aria-live', 'off');
     wrap.append(tag, scrub, scrubOut);
-    root.append(wrap);
+    (document.getElementById('panelScrub') ?? root).append(wrap);
     scrub.addEventListener('pointerdown', () => { scrubDragging = true; });
     scrub.addEventListener('input', () => {
       const t = Number(scrub!.value);
@@ -187,6 +187,7 @@ export function installStory(deps: StoryDeps): Story {
     if (presenter.state === prevState) return;
     prevState = presenter.state;
     root.dataset.presenter = prevState;
+    document.getElementById('tour')?.setAttribute('aria-pressed', String(prevState !== 'off'));
     setPresenting(prevState === 'playing');
   }
 
@@ -260,6 +261,8 @@ export function installStory(deps: StoryDeps): Story {
     root.hidden = v;
     if (v) stopPresenter();
   }
+
+  document.getElementById('tour')?.addEventListener('click', togglePresenter);
 
   /* ----- input: any user input pauses the presenter ----- */
   const pause = () => { presenter.input(now()); syncPresenterState(); };

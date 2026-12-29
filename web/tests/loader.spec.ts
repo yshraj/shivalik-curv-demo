@@ -1,6 +1,10 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import fs from 'node:fs';
 
+/** The time-of-day controls sit in the panel behind the "Light & tour" button. */
+const openPanel = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => { if (document.getElementById('panel')!.hidden) document.getElementById('opts')!.click(); });
+
 /**
  * Loader regression suite. Every assertion is made against what the browser really did: timestamps
  * come from the Performance timeline and from observers installed before the page runs, and the
@@ -254,7 +258,7 @@ test.describe('persistent disclaimer', () => {
   async function rects(page: Page) {
     return page.evaluate(() => {
       const r = (s: string) => { const e = document.querySelector(s) as HTMLElement | null; if (!e) return null; const b = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { x: b.x, y: b.y, w: b.width, h: b.height, vis: cs.visibility, op: Number(cs.opacity), pe: cs.pointerEvents, fs: parseFloat(cs.fontSize), color: cs.color, bg: cs.backgroundColor, text: e.textContent }; };
-      return { d: r('#disclaimer'), tod: r('#tod'), reset: r('#reset'), mark: r('#mark'), credit: r('#credit'), vw: innerWidth, vh: innerHeight };
+      return { d: r('#disclaimer'), tod: r('#tod'), opts: r('#opts'), reset: r('#reset'), mark: r('#mark'), credit: r('#credit'), vw: innerWidth, vh: innerHeight };
     });
   }
   const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -272,7 +276,7 @@ test.describe('persistent disclaimer', () => {
     expect(d.x + d.w).toBeLessThanOrEqual(R.vw - 8);
     expect(d.y + d.h).toBeLessThanOrEqual(R.vh - 8);
     expect(d.y).toBeGreaterThan(R.vh * 0.5); // lives in the lower half, never over the tower's crown
-    for (const k of ['tod', 'reset', 'mark', 'credit'] as const) {
+    for (const k of ['opts', 'tod', 'reset', 'mark', 'credit'] as const) {
       const o = R[k];
       if (o && o.op > 0.01 && o.w > 0) expect(overlap(d, o), `disclaimer overlaps #${k}`).toBe(false);
     }
@@ -311,6 +315,7 @@ test.describe('persistent disclaimer', () => {
     };
     await contrast('day');
     for (const [i, name] of [[3, 'night'], [1, 'golden']] as const) {
+      await openPanel(page);
       await page.locator(`#tod button[data-t="${i}"]`).click();
       // mid-transition: the pill must already be there and unmoved
       const mid = await rects(page);
@@ -329,13 +334,13 @@ test.describe('persistent disclaimer', () => {
     expect(Math.abs(b.x - a.x) + Math.abs(b.y - a.y)).toBeLessThan(1);
   });
 
-  test('mobile and tablet layout keep it inside safe areas and above the controls', async ({ page, isMobile }) => {
+  test('mobile and tablet layout keep it inside safe areas and clear of the controls', async ({ page, isMobile }) => {
     await ready(page);
     const R = await rects(page);
     const d = R.d!;
     if (isMobile || R.vw < 1200) {
-      // narrow layouts stack it above the time-of-day control instead of sharing the bottom row
-      expect(d.y + d.h).toBeLessThanOrEqual(R.tod!.y);
+      // narrow layouts give it the bottom edge, under the options button
+      expect(d.y).toBeGreaterThanOrEqual(R.opts!.y + R.opts!.h);
     }
     expect(d.w).toBeLessThanOrEqual(R.vw - 32 + 0.5);
     expect(d.x).toBeGreaterThanOrEqual(15.5);

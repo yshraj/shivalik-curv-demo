@@ -10,6 +10,10 @@ const DEFAULT_ON = [
   'wear', 'clouds', 'leafsss', 'facade', 'shafts',
   // V8: baked light, per-pane glazing, tower-fitted shadow, ground cover, cumulus layers, richer traffic
   'bake', 'glazing', 'fitshadow', 'scrub', 'cumulus', 'fleet',
+  // Realism pass: less doubled ambient with a stronger sun, and darker, quieter foliage
+  'balance', 'foliage',
+  // Post passes, switchable so each can be compared and costed
+  'gtao', 'bloom',
 ] as const;
 const DEFAULT_OFF = [] as const;
 export type FxName = (typeof DEFAULT_ON)[number] | (typeof DEFAULT_OFF)[number];

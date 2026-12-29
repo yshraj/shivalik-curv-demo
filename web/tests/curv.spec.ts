@@ -1,5 +1,9 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 
+/** The time-of-day controls sit in the panel behind the "Light & tour" button. */
+const openPanel = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => { if (document.getElementById('panel')!.hidden) document.getElementById('opts')!.click(); });
+
 type Diag = {
   ready: boolean; contextReady: boolean; failed: string; tod: number; todTarget: number; prog: number; fps: number;
   dpr: number; drawCalls: number; triangles: number; mobile: boolean; camera: number[]; interiorMix: number; tm: string; capture: boolean;
@@ -81,13 +85,14 @@ test('no layout shift and no horizontal overflow', async ({ page }) => {
 
 test('controls stay inside the viewport and are keyboard reachable', async ({ page }) => {
   await boot(page);
-  for (const sel of ['#tod', '#mark']) {
+  for (const sel of ['#opts', '#mark']) {
     const b = await page.locator(sel).boundingBox();
     const vp = page.viewportSize()!;
     expect(b!.x).toBeGreaterThanOrEqual(0);
     expect(b!.x + b!.width).toBeLessThanOrEqual(vp.width + 0.5);
     expect(b!.y + b!.height).toBeLessThanOrEqual(vp.height + 0.5);
   }
+  await openPanel(page);
   await page.locator('#tod button[data-t="0"]').focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#tod button[data-t="1"]')).toHaveAttribute('aria-checked', 'true');
@@ -95,6 +100,7 @@ test('controls stay inside the viewport and are keyboard reachable', async ({ pa
 
 test('day, evening and night change lighting continuously and the UI theme', async ({ page }, info) => {
   await boot(page);
+  await openPanel(page);
   await page.click('#tod button[data-t="1"]');
   // poll rather than sleep: a software-rendered frame can take over a second
   await expect.poll(async () => (await diag(page)).tod, { timeout: 30_000 }).toBeGreaterThan(0);
@@ -103,10 +109,12 @@ test('day, evening and night change lighting continuously and the UI theme', asy
   expect(mid.tod).toBeLessThanOrEqual(1);
   await expect.poll(async () => (await diag(page)).tod, { timeout: 60_000 }).toBeCloseTo(1, 1);
   await shot(page, info, 'evening');
+  await openPanel(page);
   await page.click('#tod button[data-t="2"]');
   await expect.poll(async () => (await diag(page)).tod, { timeout: 60_000 }).toBeCloseTo(2, 1);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
   await shot(page, info, 'night');
+  await openPanel(page);
   await page.click('#tod button[data-t="0"]');
   await expect.poll(async () => (await diag(page)).tod, { timeout: 60_000 }).toBeCloseTo(0, 1);
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'night');

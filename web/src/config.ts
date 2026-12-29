@@ -15,9 +15,10 @@ export interface Quality {
   msaa: number;
 }
 
-export function detectQuality(): Quality {
+/** `forceMobile` picks the phone tier regardless of the screen (the mobile site's 3D view). */
+export function detectQuality(forceMobile = false): Quality {
   const coarse = matchMedia('(pointer: coarse)').matches;
-  const mobile = coarse || Math.min(innerWidth, innerHeight) < 600;
+  const mobile = forceMobile || coarse || Math.min(innerWidth, innerHeight) < 600;
   const dpr = window.devicePixelRatio || 1;
   if (mobile) {
     return {

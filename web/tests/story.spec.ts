@@ -1,6 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { KEYS } from '../src/rig';
 
+/** The time-of-day controls sit in the panel behind the "Light & tour" button. */
+const openPanel = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => { if (document.getElementById('panel')!.hidden) document.getElementById('opts')!.click(); });
+
 /**
  * Story layer e2e (captions, rail, deep links, presenter, scrubber, phone layout).
  * Needs `installStory` wired into main.ts (see web/src/story.INTEGRATION.md). Each check reads what the
@@ -158,6 +162,7 @@ test('presenter: ?present=1 starts the tour, input pauses it at once, P stops it
 test('the scrubber drives fractional TOD values and the nearest name (desktop only)', async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 0) < 1200, 'scrubber is shown from 1200 px');
   await open(page);
+  await openPanel(page);
   const input = page.locator('.scrub input');
   await expect(input).toBeVisible();
   await input.evaluate((el: HTMLInputElement) => { el.value = '1.2'; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); });
