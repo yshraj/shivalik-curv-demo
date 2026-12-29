@@ -1,0 +1,3 @@
+# Netlify redirects for SPA routing
+# All routes serve index.html, letting the client-side router handle navigation
+/*    /index.html   200
