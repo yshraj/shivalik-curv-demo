@@ -22,6 +22,8 @@ const DEFAULT_ON = [
   'exo',
   // ArchViz: HDRI-based image-based lighting for photorealistic reflections
   'hdri',
+  // ArchViz: PBR textures for concrete, paving, asphalt, and metal
+  'pbr',
 ] as const;
 // `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
 // `exomat` is a test-only exoskeleton material (warmer, darker, rougher white); off until chosen.

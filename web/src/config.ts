@@ -13,6 +13,12 @@ export interface Quality {
   lamps: boolean;
   envSize: number;
   msaa: number;
+  /** PBR texture resolution: 1024 desktop, 512 mobile */
+  pbrTexSize: number;
+  /** Enable detailed interior rendering: true desktop, false mobile */
+  interiorDetail: boolean;
+  /** Vegetation LOD level: 0=high, 1=medium, 2=low */
+  vegetationLOD: number;
 }
 
 /** `forceMobile` picks the phone tier regardless of the screen (the mobile site's 3D view). */
@@ -25,12 +31,14 @@ export function detectQuality(forceMobile = false): Quality {
       mobile, dprMax: Math.min(dpr, 1.5), shadowMap: 1024, shadowExtent: 200,
       treeRadius: 360, treeSpacing: 1.7, groundTex: 1024, nearTex: 1024, cloudOctaves: 3,
       buildingRings: 4, lamps: false, envSize: 128, msaa: 0,
+      pbrTexSize: 512, interiorDetail: false, vegetationLOD: 2,
     };
   }
   return {
     mobile, dprMax: Math.min(dpr, 2), shadowMap: 2048, shadowExtent: 230,
     treeRadius: 540, treeSpacing: 1, groundTex: 2048, nearTex: 2048, cloudOctaves: 5,
     buildingRings: 6, lamps: true, envSize: 256, msaa: 4,
+    pbrTexSize: 1024, interiorDetail: true, vegetationLOD: 0,
   };
 }
 

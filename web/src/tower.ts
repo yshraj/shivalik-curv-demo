@@ -10,6 +10,8 @@ import { slabY, TOWER_PARAMS } from './towerParams';
 import { TowerShadow } from './towershadow';
 import { GLAZING_DECL, GLAZING_MAP, GLAZING_REFLECT, GLAZING_ROOM } from './glazing';
 import { applyBake, bakeModelUrl } from './bake';
+import { getTextureManager } from './textures';
+import { detectQuality } from './config';
 
 export interface Tower {
   group: Group;
@@ -132,19 +134,76 @@ function build(root: Group): Tower {
    * with height and keep a warm cast, or the tower reads as a lit cage.
    */
   // ?fx=exomat: a slightly warmer, darker, rougher white for the exoskeleton (test only, default off)
+  // ?fx=pbr: use PBR textures from Poly Haven/AmbientCG for realistic concrete surface
+  const usePBR = fx('pbr');
   const frame = new MeshStandardMaterial(fx('exomat')
     ? { color: new Color('#d9d5cc'), roughness: 0.6, metalness: 0.0 }
     : { color: new Color('#eeece6'), roughness: 0.48, metalness: 0.02 });
-  frame.customProgramCacheKey = () => `curv-frame-${+fx('facade')}${+fx('frame')}${+fx('exomat')}`;
+  
+  // PBR texture uniforms (loaded async, null until ready)
+  const pbrU = {
+    uConcreteColor: { value: null as Texture | null },
+    uConcreteNormal: { value: null as Texture | null },
+    uConcreteRoughness: { value: null as Texture | null },
+    uPBRReady: { value: 0 },  // 0 until textures are loaded
+  };
+  
+  // Load PBR textures async if enabled
+  if (usePBR) {
+    const q = detectQuality();
+    const mgr = getTextureManager(q);
+    mgr.load('concrete', 0.25).then((set) => {
+      pbrU.uConcreteColor.value = set.color;
+      pbrU.uConcreteNormal.value = set.normal;
+      pbrU.uConcreteRoughness.value = set.roughness;
+      pbrU.uPBRReady.value = 1;
+      frame.needsUpdate = true;
+    }).catch((err) => console.warn('PBR concrete textures failed to load:', err));
+  }
+  
+  frame.customProgramCacheKey = () => `curv-frame-${+fx('facade')}${+fx('frame')}${+fx('exomat')}${+usePBR}`;
   frame.onBeforeCompile = (sh) => {
     sh.uniforms.uWash = u.uWash;
     sh.uniforms.uWashCol = u.uWashCol;
     sh.uniforms.uGlow = u.uGlow;
+    if (usePBR) {
+      sh.uniforms.uConcreteColor = pbrU.uConcreteColor;
+      sh.uniforms.uConcreteNormal = pbrU.uConcreteNormal;
+      sh.uniforms.uConcreteRoughness = pbrU.uConcreteRoughness;
+      sh.uniforms.uPBRReady = pbrU.uPBRReady;
+    }
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uWash; uniform vec3 uWashCol; uniform float uGlow;${COMMON}${fx('facade') ? `\nfloat cvVnF(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWash; uniform vec3 uWashCol; uniform float uGlow;${COMMON}${usePBR ? `
+uniform sampler2D uConcreteColor;
+uniform sampler2D uConcreteNormal;
+uniform sampler2D uConcreteRoughness;
+uniform float uPBRReady;` : ''}${fx('facade') ? `\nfloat cvVnF(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}`)
       // Painted concrete at night is not white: it is a mid-grey lit by a few lamps.
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.3' : '0.52'} * uGlow;${fx('facade') ? `
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.3' : '0.52'} * uGlow;${usePBR ? `
+{
+  // PBR concrete texture - triplanar mapping using world position
+  // 4m tile size for architectural scale
+  vec2 cUvXZ = vWPos.xz * 0.25;
+  vec2 cUvXY = vWPos.xy * 0.25;
+  vec2 cUvYZ = vWPos.yz * 0.25;
+  
+  // Triplanar blend weights
+  vec3 blendW = abs(vWNor);
+  blendW = max(blendW - 0.2, 0.0);
+  blendW /= (blendW.x + blendW.y + blendW.z);
+  
+  if (uPBRReady > 0.5) {
+    // Sample color from each plane and blend
+    vec3 cColXZ = texture2D(uConcreteColor, cUvXZ).rgb;
+    vec3 cColXY = texture2D(uConcreteColor, cUvXY).rgb;
+    vec3 cColYZ = texture2D(uConcreteColor, cUvYZ).rgb;
+    vec3 cCol = cColXZ * blendW.y + cColXY * blendW.z + cColYZ * blendW.x;
+    
+    // Blend PBR texture with base color (subtle application)
+    diffuseColor.rgb *= mix(vec3(1.0), cCol * 1.15, 0.65);
+  }
+}` : ''}${fx('facade') ? `
 {
   // V7: cast concrete. Soft mottling at two scales, faint vertical rain streaks and a slightly dirtier base
   float m1 = cvVnF(vWPos.xz * 0.9 + vWPos.y * 0.35), m2 = cvVnF(vWPos.xz * 3.3 + vWPos.y * 1.3 + 7.0);
@@ -153,9 +212,48 @@ function build(root: Group): Tower {
   diffuseColor.rgb *= 0.92 + 0.09 * m1 + 0.05 * m2;
   diffuseColor.rgb *= 1.0 - 0.07 * smoothstep(0.5, 0.9, st) - 0.08 * dirt * (0.4 + 0.6 * m2);
 }` : ''}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${fx('facade') ? `
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${usePBR ? `
+{
+  // PBR roughness texture - triplanar blend
+  vec2 cUvXZ = vWPos.xz * 0.25;
+  vec2 cUvXY = vWPos.xy * 0.25;
+  vec2 cUvYZ = vWPos.yz * 0.25;
+  vec3 blendW = abs(vWNor);
+  blendW = max(blendW - 0.2, 0.0);
+  blendW /= (blendW.x + blendW.y + blendW.z);
+  
+  if (uPBRReady > 0.5) {
+    float rXZ = texture2D(uConcreteRoughness, cUvXZ).r;
+    float rXY = texture2D(uConcreteRoughness, cUvXY).r;
+    float rYZ = texture2D(uConcreteRoughness, cUvYZ).r;
+    float cRough = rXZ * blendW.y + rXY * blendW.z + rYZ * blendW.x;
+    // Blend with base roughness - subtle modulation
+    roughnessFactor = mix(roughnessFactor, cRough, 0.5);
+  }
+}` : ''}${fx('facade') ? `
 roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9) - 0.5) * 0.22, 0.2, 1.0);` : ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${fx('facade') ? `
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${usePBR ? `
+{
+  // PBR normal texture - triplanar blend for concrete surface detail
+  vec2 cUvXZ = vWPos.xz * 0.25;
+  vec2 cUvXY = vWPos.xy * 0.25;
+  vec2 cUvYZ = vWPos.yz * 0.25;
+  vec3 blendW = abs(vWNor);
+  blendW = max(blendW - 0.2, 0.0);
+  blendW /= (blendW.x + blendW.y + blendW.z);
+  
+  if (uPBRReady > 0.5) {
+    vec3 nXZ = texture2D(uConcreteNormal, cUvXZ).xyz * 2.0 - 1.0;
+    vec3 nXY = texture2D(uConcreteNormal, cUvXY).xyz * 2.0 - 1.0;
+    vec3 nYZ = texture2D(uConcreteNormal, cUvYZ).xyz * 2.0 - 1.0;
+    vec3 cNorm = nXZ * blendW.y + nXY * blendW.z + nYZ * blendW.x;
+    
+    // Fade out at distance to prevent aliasing
+    float fade = 1.0 - smoothstep(50.0, 150.0, length(vWPos - cameraPosition));
+    // Apply normal perturbation - subtle
+    normal = normalize(normal + cNorm * 0.35 * fade);
+  }
+}` : ''}${fx('facade') ? `
 {
   // fine casting texture as a bump: derivatives of a world-space height, faded out with distance by the fwidth term
   float hh = cvVnF(vWPos.xz * 11.0 + vWPos.y * 4.0) * 0.6 + cvVnF(vWPos.xz * 37.0 + vWPos.y * 14.0) * 0.4;

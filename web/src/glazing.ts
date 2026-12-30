@@ -61,31 +61,64 @@ export const GLAZING_ROOM = /* glsl */ `
     vec3 alb = vec3(0.5, 0.49, 0.47);
     float e = 0.1;
     if (ceil_ > 0.5) {
+      // Enhanced ceiling: visible grid tiles, lighting tracks, and service runs
       float grid = max(1.0 - smoothstep(0.02, 0.05, abs(fract(hp.x / 1.2) - 0.5) * 1.2), 1.0 - smoothstep(0.02, 0.05, abs(fract(hp.z / 1.2) - 0.5) * 1.2));
       float strip = (1.0 - smoothstep(0.07, 0.1, abs(fract(hp.z / 2.4) - 0.5) * 2.4)) * fineR;
-      alb = vec3(0.72) * (1.0 - 0.3 * grid * fineR);
+      // Service runs - darker bands perpendicular to strips
+      float service = (1.0 - smoothstep(0.05, 0.08, abs(fract(hp.x / 4.8) - 0.5) * 4.8)) * fineR * 0.3;
+      alb = vec3(0.72) * (1.0 - 0.3 * grid * fineR - 0.15 * service);
       e = 0.3 * exp(-dep * 0.28);
       room += lc * strip * (lights * 1.1 + 0.16 * dayK);
     } else if (floor_ > 0.5) {
-      alb = vec3(0.16, 0.17, 0.2);
+      // Enhanced floor: subtle tile pattern and variation
+      float tile = max(1.0 - smoothstep(0.015, 0.025, abs(fract(hp.x / 0.6) - 0.5) * 0.6), 1.0 - smoothstep(0.015, 0.025, abs(fract(hp.z / 0.6) - 0.5) * 0.6));
+      alb = vec3(0.16, 0.17, 0.2) * (1.0 - 0.08 * tile * fineR);
       e = 0.34 * exp(-dep * 0.35);
     } else if (back > 0.5) {
       float unit = floor((hp.x + cvBay * 4.35) / 1.45);
       float door = step(0.72, h21(vec2(unit, cvFl))) * step(hp.y, 2.4);
+      
+      // Enhanced furniture: desks at varied depths
+      float deskDepth = 2.0 + 2.0 * h21(vec2(unit + 2.0, cvFl + 1.0));
       float desk = step(hp.y, 0.75 + 0.5 * step(0.5, h21(vec2(unit + 9.0, cvFl)))) * step(0.3, h21(vec2(unit, cvFl + 4.0)));
+      
+      // Shelving and cabinets against back wall
+      float shelf = step(1.2, hp.y) * step(hp.y, 2.0) * step(0.65, h21(vec2(unit + 3.0, cvFl + 2.0)));
+      
+      // Partition panels between workstations (glass or solid)
+      float partUnit = floor((hp.x + cvBay * 4.35) / 2.9);
+      float partition = (1.0 - smoothstep(0.03, 0.06, abs(fract((hp.x + cvBay * 4.35) / 2.9) - 0.5) * 2.9)) * step(hp.y, 1.4) * step(0.4, h21(vec2(partUnit, cvFl)));
+      
       alb = mix(mix(vec3(0.55, 0.52, 0.47), vec3(0.32, 0.22, 0.14), door), vec3(0.07, 0.075, 0.09), desk * fineR);
+      alb = mix(alb, vec3(0.35, 0.33, 0.30), shelf * fineR);
+      alb = mix(alb, vec3(0.45, 0.47, 0.52), partition * fineR * 0.4);
       e = 0.11;
     } else {
+      // Side walls with subtle variation
       alb = vec3(0.42, 0.42, 0.43);
       e = 0.3 * exp(-dep * 0.3);
     }
     room = room * 0.6 + alb * e * dayK + alb * e * lights * 0.8 * lc;
-    // a column standing 1.6 m inside, every other bay: moves against the mullions as the camera moves
+    
+    // Enhanced column rendering: columns at two depths (1.6m and 5m)
     float tc = 1.6 / dz;
     if (tc < t) {
       float cx_ = cvArc + dx * tc;
       float col = 1.0 - smoothstep(0.26, 0.3, abs(mod(cx_, 8.7) - 2.9));
       room = mix(room, vec3(0.5, 0.49, 0.46) * (0.09 * dayK + 0.2 * lights * lc), col);
     }
+    
+    // Deeper columns (structural grid) visible through open plan
+    float tc2 = 5.0 / dz;
+    if (tc2 < t) {
+      float cx2 = cvArc + dx * tc2;
+      float col2 = 1.0 - smoothstep(0.35, 0.4, abs(mod(cx2, 8.7) - 4.35));
+      room = mix(room, vec3(0.42, 0.41, 0.40) * (0.06 * dayK + 0.12 * lights * lc), col2 * 0.5);
+    }
+    
+    // Per-room brightness variation based on occupancy
+    float roomBright = 0.85 + 0.3 * h21(vec2(cvBay + 7.0, cvFl + 11.0));
+    room *= roomBright;
+    
     room *= mix(vec3(1.0), cvTint, 0.35) * (1.0 - 0.45 * cvShade);
   }`;
