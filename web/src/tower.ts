@@ -115,9 +115,11 @@ vWNor = normalize(mat3(modelMatrix) * objectNormal);`);
 };
 
 function build(root: Group): Tower {
+  const quality = detectQuality();
   const u = {
     uGlow: { value: 0 },
     uInteriorMix: { value: 0.15 },
+    uInteriorDetail: { value: quality.interiorDetail ? 1 : 0 },
     uWash: { value: 0 },
     uWashCol: { value: new Color('#ffe7c6') },
     uProbe: { value: null as Texture | null },
@@ -322,7 +324,7 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
       sh.uniforms.uProbeMix = u.uProbeMix;
     }
     sh.uniforms.uInteriorMix = u.uInteriorMix;
-    if (glazing) { sh.uniforms.uSunW = u.uSunW; sh.uniforms.uGold = u.uGold; }
+    if (glazing) { sh.uniforms.uSunW = u.uSunW; sh.uniforms.uGold = u.uGold; sh.uniforms.uInteriorDetail = u.uInteriorDetail; }
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform float uGlow; uniform float uInteriorMix;${COMMON}${facade ? `

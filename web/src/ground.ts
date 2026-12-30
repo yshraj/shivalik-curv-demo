@@ -1,14 +1,17 @@
 import {
   CanvasTexture, Group, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry,
-  RepeatWrapping, SRGBColorSpace,
+  RepeatWrapping, SRGBColorSpace, Texture,
 } from 'three';
 import { AREAS, DROPOFF, FOOTPRINTS, NODES, PLOT, RAMP, ROADS, isSurfaced, offsetPolyline } from './site/network';
 import { scrubField } from './groundcover';
 import { fx } from './fx';
+import { getTextureManager } from './textures';
+import { detectQuality } from './config';
 
 /** `?fx=ground`: near-field soil grain, gravel speckle and grass tone, under about 85 m (GR1). */
 const FX_GROUND = fx('ground');
 const FX_SCRUB = fx('scrub');
+const FX_PBR = fx('pbr');
 /**
  * `?fx=wear`: road and paving wear. Ground side: sand drifting along kerbs, oil and dirt round junctions,
  * paving joints on the tower forecourt, and macro soil variation in the shader. Every addition is gated,
@@ -577,13 +580,65 @@ const GROUND_MACRO = `{
  * M2: Inject cloud shadow shader code into MeshStandardMaterial.
  * Uses fbm noise to create slowly moving shadow patches.
  * Only active during day (strength fades to 0 at night).
+ * 
+ * PBR textures: When enabled, adds paving and asphalt PBR detail to the near layer.
  */
-function addCloudShadowShader(mat: MeshStandardMaterial) {
+function addCloudShadowShader(mat: MeshStandardMaterial, pbrUniforms?: { uPavingColor: { value: Texture | null }, uPavingNormal: { value: Texture | null }, uPavingRoughness: { value: Texture | null }, uAsphaltColor: { value: Texture | null }, uAsphaltNormal: { value: Texture | null }, uAsphaltRoughness: { value: Texture | null }, uPBRReady: { value: number } }) {
   mat.onBeforeCompile = (shader) => {
     injectCloudShadow(shader);
+    
+    // Add PBR uniforms if provided
+    if (pbrUniforms) {
+      shader.uniforms.uPavingColor = pbrUniforms.uPavingColor;
+      shader.uniforms.uPavingNormal = pbrUniforms.uPavingNormal;
+      shader.uniforms.uPavingRoughness = pbrUniforms.uPavingRoughness;
+      shader.uniforms.uAsphaltColor = pbrUniforms.uAsphaltColor;
+      shader.uniforms.uAsphaltNormal = pbrUniforms.uAsphaltNormal;
+      shader.uniforms.uAsphaltRoughness = pbrUniforms.uAsphaltRoughness;
+      shader.uniforms.uPBRReady = pbrUniforms.uPBRReady;
+    }
+    
     // World-space detail grain. The canvas layers bottom out at ~0.14 m/px, so at eye level the
     // soil smears; this adds clods and grit that fade out with distance (fwidth), never tiling.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    const pbrDecl = pbrUniforms ? `
+uniform sampler2D uPavingColor;
+uniform sampler2D uPavingNormal;
+uniform sampler2D uPavingRoughness;
+uniform sampler2D uAsphaltColor;
+uniform sampler2D uAsphaltNormal;
+uniform sampler2D uAsphaltRoughness;
+uniform float uPBRReady;` : '';
+    
+    // PBR integration: sample paving texture for the tower forecourt area, asphalt for roads
+    // Uses world position to identify areas based on PLOT coordinates
+    const pbrSample = (pbrUniforms && FX_PBR) ? `
+  // PBR texture integration for paving and asphalt
+  if (uPBRReady > 0.5) {
+    vec2 pUv = vWorldPos.xz * 0.5;  // 2m tile for paving
+    vec2 aUv = vWorldPos.xz * 0.33; // 3m tile for asphalt
+    float dCam = length(vWorldPos - cameraPosition);
+    float pbrFade = 1.0 - smoothstep(40.0, 100.0, dCam);  // fade PBR at distance
+    
+    // Tower forecourt detection: roughly x[-65, 65], z[-70, 70] with curved west edge
+    float inForecourt = step(-65.0, vWorldPos.x) * step(vWorldPos.x, 65.0) 
+                      * step(-70.0, vWorldPos.z) * step(vWorldPos.z, 70.0);
+    // Road detection: check if albedo is dark (road-like)
+    float isRoad = step(diffuseColor.r + diffuseColor.g + diffuseColor.b, 0.6);
+    
+    if (inForecourt > 0.5 && isRoad < 0.5) {
+      // Paving for forecourt
+      vec3 pavCol = texture2D(uPavingColor, pUv).rgb;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * pavCol * 1.3, pbrFade * 0.55);
+    } else if (isRoad > 0.5) {
+      // Asphalt for roads
+      vec3 aspCol = texture2D(uAsphaltColor, aUv).rgb;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * aspCol * 1.2, pbrFade * 0.45);
+    }
+  }` : '';
+    
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${pbrDecl}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
 {
   vec2 w = vWorldPos.xz;
   float fw = length(fwidth(w));
@@ -593,7 +648,45 @@ function addCloudShadowShader(mat: MeshStandardMaterial) {
   diffuseColor.rgb *= mix(1.0, 0.72 + 0.56 * detail, near);
   ${FX_GROUND ? GROUND_DETAIL : ''}
   ${FX_WEAR ? GROUND_MACRO : ''}
+  ${pbrSample}
 }`);
+
+    // Add PBR normal map integration
+    if (pbrUniforms && FX_PBR) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  if (uPBRReady > 0.5) {
+    vec2 pUv = vWorldPos.xz * 0.5;
+    vec2 aUv = vWorldPos.xz * 0.33;
+    float dCam = length(vWorldPos - cameraPosition);
+    float pbrFade = 1.0 - smoothstep(30.0, 80.0, dCam);
+    
+    float inForecourt = step(-65.0, vWorldPos.x) * step(vWorldPos.x, 65.0) 
+                      * step(-70.0, vWorldPos.z) * step(vWorldPos.z, 70.0);
+    
+    // Sample normals and blend
+    vec3 pavNorm = texture2D(uPavingNormal, pUv).xyz * 2.0 - 1.0;
+    vec3 aspNorm = texture2D(uAsphaltNormal, aUv).xyz * 2.0 - 1.0;
+    vec3 pbrNorm = mix(aspNorm, pavNorm, inForecourt);
+    normal = normalize(normal + pbrNorm * 0.25 * pbrFade);
+  }`);
+
+      // Add PBR roughness integration
+      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  if (uPBRReady > 0.5) {
+    vec2 pUv = vWorldPos.xz * 0.5;
+    vec2 aUv = vWorldPos.xz * 0.33;
+    float dCam = length(vWorldPos - cameraPosition);
+    float pbrFade = 1.0 - smoothstep(40.0, 100.0, dCam);
+    
+    float inForecourt = step(-65.0, vWorldPos.x) * step(vWorldPos.x, 65.0) 
+                      * step(-70.0, vWorldPos.z) * step(vWorldPos.z, 70.0);
+    
+    float pavRough = texture2D(uPavingRoughness, pUv).r;
+    float aspRough = texture2D(uAsphaltRoughness, aUv).r;
+    float pbrRough = mix(aspRough, pavRough, inForecourt);
+    roughnessFactor = mix(roughnessFactor, pbrRough, pbrFade * 0.4);
+  }`);
+    }
   };
 }
 
@@ -684,14 +777,44 @@ export function injectCloudShadow(shader: { uniforms: Record<string, { value: un
 export function buildGround(groundTex: number, nearTex: number, aniso: number): Ground {
   const group = new Group();
   const disposables: { dispose(): void }[] = [];
+  
+  // PBR texture uniforms for the near layer
+  const pbrUniforms = FX_PBR ? {
+    uPavingColor: { value: null as Texture | null },
+    uPavingNormal: { value: null as Texture | null },
+    uPavingRoughness: { value: null as Texture | null },
+    uAsphaltColor: { value: null as Texture | null },
+    uAsphaltNormal: { value: null as Texture | null },
+    uAsphaltRoughness: { value: null as Texture | null },
+    uPBRReady: { value: 0 },
+  } : undefined;
+  
+  // Load PBR textures async if enabled
+  if (FX_PBR && pbrUniforms) {
+    const q = detectQuality();
+    const mgr = getTextureManager(q);
+    Promise.all([
+      mgr.load('paving', 0.5),   // 2m tile
+      mgr.load('asphalt', 0.33), // 3m tile
+    ]).then(([paving, asphalt]) => {
+      pbrUniforms.uPavingColor.value = paving.color;
+      pbrUniforms.uPavingNormal.value = paving.normal;
+      pbrUniforms.uPavingRoughness.value = paving.roughness;
+      pbrUniforms.uAsphaltColor.value = asphalt.color;
+      pbrUniforms.uAsphaltNormal.value = asphalt.normal;
+      pbrUniforms.uAsphaltRoughness.value = asphalt.roughness;
+      pbrUniforms.uPBRReady.value = 1;
+    }).catch((err) => console.warn('PBR ground textures failed to load:', err));
+  }
+  
   const add = (ext: number, size: number, layer: Layer, y: number, feather: boolean, order: number) => {
     const tex = makeLayer(size, ext, layer, aniso, feather);
     const mat = new MeshStandardMaterial({
       map: tex, roughness: 0.93, metalness: 0, transparent: feather, depthWrite: !feather,
       polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order,
     });
-    // M2: Add cloud shadow shader injection
-    addCloudShadowShader(mat);
+    // M2: Add cloud shadow shader injection, with PBR for near layer
+    addCloudShadowShader(mat, layer === 'near' ? pbrUniforms : undefined);
     const geo = new PlaneGeometry(ext, ext);
     const m = new Mesh(geo, mat);
     m.rotation.x = -Math.PI / 2;
