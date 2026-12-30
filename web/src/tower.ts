@@ -140,7 +140,7 @@ function build(root: Group): Tower {
   const usePBR = fx('pbr');
   const frame = new MeshStandardMaterial(fx('exomat')
     ? { color: new Color('#d9d5cc'), roughness: 0.6, metalness: 0.0 }
-    : { color: new Color('#eeece6'), roughness: 0.48, metalness: 0.02 });
+    : { color: new Color('#dedbd3'), roughness: 0.55, metalness: 0.0 });
   
   // PBR texture uniforms (loaded async, null until ready)
   const pbrU = {
@@ -182,7 +182,7 @@ uniform sampler2D uConcreteNormal;
 uniform sampler2D uConcreteRoughness;
 uniform float uPBRReady;` : ''}${fx('facade') ? `\nfloat cvVnF(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }` : ''}`)
       // Painted concrete at night is not white: it is a mid-grey lit by a few lamps.
-      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.3' : '0.52'} * uGlow;${usePBR ? `
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - ${fx('frame') ? '0.46' : '0.52'} * uGlow;${usePBR ? `
 {
   // PBR concrete texture - triplanar mapping using world position
   // 4m tile size for architectural scale
@@ -196,14 +196,11 @@ uniform float uPBRReady;` : ''}${fx('facade') ? `\nfloat cvVnF(vec2 p){ vec2 i=f
   blendW /= (blendW.x + blendW.y + blendW.z);
   
   if (uPBRReady > 0.5) {
-    // Sample color from each plane and blend
-    vec3 cColXZ = texture2D(uConcreteColor, cUvXZ).rgb;
-    vec3 cColXY = texture2D(uConcreteColor, cUvXY).rgb;
-    vec3 cColYZ = texture2D(uConcreteColor, cUvYZ).rgb;
-    vec3 cCol = cColXZ * blendW.y + cColXY * blendW.z + cColYZ * blendW.x;
-    
-    // Blend PBR texture with base color (subtle application)
-    diffuseColor.rgb *= mix(vec3(1.0), cCol * 1.15, 0.65);
+    vec3 kG = vec3(0.333);
+    float fine = dot(texture2D(uConcreteColor, cUvXZ).rgb, kG) * blendW.y + dot(texture2D(uConcreteColor, cUvXY).rgb, kG) * blendW.z + dot(texture2D(uConcreteColor, cUvYZ).rgb, kG) * blendW.x;
+    float coarse = dot(texture2D(uConcreteColor, cUvXZ * 0.17).rgb, kG) * blendW.y + dot(texture2D(uConcreteColor, cUvXY * 0.17).rgb, kG) * blendW.z + dot(texture2D(uConcreteColor, cUvYZ * 0.17).rgb, kG) * blendW.x;
+    float mean = dot(textureLod(uConcreteColor, vec2(0.5), 12.0).rgb, kG);
+    diffuseColor.rgb *= clamp(1.0 + (fine - mean) * 0.16 + (coarse - mean) * 0.2, 0.9, 1.08);
   }
 }` : ''}${fx('facade') ? `
 {
@@ -213,6 +210,15 @@ uniform float uPBRReady;` : ''}${fx('facade') ? `\nfloat cvVnF(vec2 p){ vec2 i=f
   float dirt = 1.0 - smoothstep(0.0, 26.0, vWPos.y);
   diffuseColor.rgb *= 0.92 + 0.09 * m1 + 0.05 * m2;
   diffuseColor.rgb *= 1.0 - 0.07 * smoothstep(0.5, 0.9, st) - 0.08 * dirt * (0.4 + 0.6 * m2);
+  // ring beams: rain runs from the top arris, and precast panel joints every two glazing bays
+  float fy = fract((vWPos.y - ${(TOWER_PARAMS.groundHeight - TOWER_PARAMS.floorToFloor).toFixed(3)}) / ${F2F}) * ${F2F};
+  float down = ${F2F} - fy;                                   // metres below the slab top
+  float onBeam = step(down, ${TOWER_PARAMS.ringBeamDepth.toFixed(3)}) * (1.0 - step(0.5, abs(vWNor.y)));
+  float arcC = atan(vWPos.z, vWPos.x) * 28.0;
+  float near = 1.0 - smoothstep(0.02, 0.12, fwidth(arcC));
+  float run = smoothstep(0.55, 0.85, cvVnF(vec2(arcC * 5.0, floor(vWPos.y / ${F2F}) * 7.0)));
+  diffuseColor.rgb *= 1.0 - onBeam * run * 0.16 * (1.0 - smoothstep(0.1, 1.1, down));
+  diffuseColor.rgb *= 1.0 - onBeam * near * 0.35 * gridLine(arcC, 2.9, 0.012);
 }` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${usePBR ? `
 {
@@ -254,7 +260,7 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
     // Fade out at distance to prevent aliasing
     float fade = 1.0 - smoothstep(50.0, 150.0, length(vWPos - cameraPosition));
     // Apply normal perturbation - subtle
-    normal = normalize(normal + mat3(viewMatrix) * cNorm * 0.6 * fade);
+    normal = normalize(normal + mat3(viewMatrix) * cNorm * 0.3 * fade);
   }
 }` : ''}${fx('facade') ? `
 {
@@ -262,7 +268,7 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
   float hh = cvVnF(vWPos.xz * 11.0 + vWPos.y * 4.0) * 0.6 + cvVnF(vWPos.xz * 37.0 + vWPos.y * 14.0) * 0.4;
   vec2 dh = vec2(dFdx(hh), dFdy(hh));
   float fade = 1.0 - smoothstep(0.35, 1.0, length(fwidth(vWPos)) * 40.0);
-  normal = normalize(normal - 1.4 * fade * (vec3(dh.x, dh.y, 0.0)));
+  normal = normalize(normal - 0.35 * fade * (vec3(dh.x, dh.y, 0.0)));
 }` : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
@@ -312,7 +318,7 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   } : {
     color: new Color('#1c2a36'), roughness: 0.04, metalness: 0,
-    ior: 1.5, specularIntensity: 1, specularColor: new Color().setRGB(3.25, 3.4, 3.55),
+    ior: 1.5, specularIntensity: 1, specularColor: new Color().setRGB(2.5, 2.65, 2.8),
     transparent: false, opacity: 1, depthWrite: true, envMapIntensity: 2.3,
   });
   const glazing = fx('glazing');
@@ -442,7 +448,7 @@ ${glazing ? GLAZING_ROOM : ''}
   vec3 nv3 = normalize(cameraPosition - vWPos);
   float nv = clamp(dot(nv3, normalize(vec3(vWNor.x, vWNor.y * 0.2, vWNor.z))), 0.0, 1.0);
   // room term uses the same F0 as the material's specular: 0.08 for a and b, 0.13 for c and d (b and c/d specular is ~0.13)
-  float fres = ${GV >= 2 ? '0.13' : '0.08'} + (1.0 - ${GV >= 2 ? '0.13' : '0.08'}) * pow(1.0 - nv, 5.0);
+  float fres = ${GV >= 2 ? '0.10' : '0.08'} + (1.0 - ${GV >= 2 ? '0.10' : '0.08'}) * pow(1.0 - nv, 5.0);
   totalEmissiveRadiance += room * (1.0 - fres) * (1.0 - cvLines) * (1.0 - cvSpan);${facade && GV < 2 ? `
   // V7: sky wash. Real curtain wall reads lighter and silvery towards the crown, where it mirrors open sky, and
   // darker at street level, where it mirrors ground, trees and the neighbours. The sky map sampled along an
@@ -622,6 +628,7 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
     CURV_Roof: new MeshStandardMaterial({ color: new Color('#a2a19b'), roughness: 0.72, metalness: 0 }),
     CURV_Sculpture: sculpture,
     CURV_Glass: glass,
+    CURV_Mullion: new MeshStandardMaterial({ color: new Color('#6b727b'), roughness: 0.34, metalness: 0.85, envMapIntensity: 1.4 }),
   };
   for (const [k, v] of Object.entries(mats)) v.name = k;
   applyBake(mats);   // V8: baked AO/sky/ground on indirect light (no-op with ?fx=none)

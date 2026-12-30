@@ -96,8 +96,10 @@ def main():
         G.build_feature_band(M, mats, cl["Exoskeleton"])
     if a.iter >= 4:
         G.build_glass(M, mats, cl["Glass_Facade"])
+        G.build_mullions(M, mats, cl["Glass_Facade"])
     if a.iter >= 5:
         G.build_roof(M, mats, cl["Roof"])
+        G.build_roof_plant(M, mats, cl["Roof"])
         G.build_podium(M, mats, cl["Podium"])
         G.build_environment(M, mats, cl["Environment"])
     cams = CM.build_cameras(M, cl["Cameras"])

@@ -57,7 +57,9 @@ export const GLAZING_ROOM = /* glsl */ `
     vec3 hp = p0 + vec3(dx, dy, dz) * t;
     float fineR = 1.0 - smoothstep(0.06, 0.25, max(fwidth(cvArc), fwidth(vWPos.y)));
     float ceil_ = (t == ty && dy > 0.0) ? 1.0 : 0.0, floor_ = (t == ty && dy <= 0.0) ? 1.0 : 0.0, back = t == tz ? 1.0 : 0.0;
-    float dayK = (1.0 - uGlow) * (0.55 + 2.2 * uInteriorMix);
+    float dayK = (1.0 - uGlow) * (1.3 + 2.2 * uInteriorMix);
+    // offices keep lights on by day: about half the bays show their ceiling strips
+    float dayOn = step(0.5, h21(vec2(cvBay + 3.0, cvFl * 1.7))) * (1.0 - uGlow);
     vec3 alb = vec3(0.5, 0.49, 0.47);
     float e = 0.1;
     
@@ -72,7 +74,7 @@ export const GLAZING_ROOM = /* glsl */ `
         float service = (1.0 - smoothstep(0.05, 0.08, abs(fract(hp.x / 4.8) - 0.5) * 4.8)) * fineR * 0.3;
         alb = vec3(0.72) * (1.0 - 0.3 * grid * fineR - 0.15 * service);
         e = 0.3 * exp(-dep * 0.28);
-        room += lc * strip * (lights * 1.1 + 0.16 * dayK);
+        room += lc * strip * (lights * 1.1 + 0.16 * dayK + 0.55 * dayOn * exp(-dep * 0.12));
       } else if (floor_ > 0.5) {
         // Enhanced floor: subtle tile pattern and variation
         float tile = max(1.0 - smoothstep(0.015, 0.025, abs(fract(hp.x / 0.6) - 0.5) * 0.6), 1.0 - smoothstep(0.015, 0.025, abs(fract(hp.z / 0.6) - 0.5) * 0.6));

@@ -229,6 +229,18 @@ def new_obj(name, verts, faces, mat, coll, smooth=False):
     return ob
 
 
+def chamfer_edges(ob, width, min_deg=35.0):
+    """Chamfer the sharp arrises of a solid so they catch a highlight. Near-coplanar edges are left alone."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    limit = math.radians(min_deg)
+    edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > limit]
+    bmesh.ops.bevel(bm, geom=edges, offset=width, segments=1, profile=0.5, affect="EDGES", clamp_overlap=True)
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
 def _orient_ccw(poly):
     a = sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))
     return poly if a > 0 else list(reversed(poly))
@@ -429,7 +441,8 @@ def build_exoskeleton(M, mats, coll):
         outer = M.outline_at(t)
         d = crown if k == M.n_levels - 1 else depth
         v, f = ring_beam(outer, M.z[k], d, outset, thick, cham, spine)
-        objs.append(new_obj(f"CURV_Frame_Ring_{k:03d}", v, f, mats["frame"], coll))
+        ob = new_obj(f"CURV_Frame_Ring_{k:03d}", v, f, mats["frame"], coll)
+        objs.append(chamfer_edges(ob, pv(E, "edge_chamfer_m")))
     # Columns: one outline index carried from plate k to plate k+1, so the twist
     # leans every member - the fan that the massing diagram is named for.
     for k in range(M.n_levels - 1):
@@ -445,7 +458,8 @@ def build_exoskeleton(M, mats, coll):
             up = (nrm0[i][0], nrm0[i][1], 0.0)  # section "up" = radial so member is deeper radially
             parts.append(prism(a, b, up, sec_w, sec_h))
         v, f = merge(parts)
-        objs.append(new_obj(f"CURV_Frame_Members_{k:03d}", v, f, mats["frame"], coll))
+        ob = new_obj(f"CURV_Frame_Members_{k:03d}", v, f, mats["frame"], coll)
+        objs.append(chamfer_edges(ob, pv(E, "edge_chamfer_m")))
     return objs
 
 
@@ -488,6 +502,100 @@ def build_glass(M, mats, coll):
         v, f = wall_strip(o0, M.z[k], o1, M.z[k + 1] - M.slab_t, inset)
         objs.append(new_obj(f"CURV_Glass_{k:03d}", v, f, mats["glass"], coll, smooth=True))
     return objs
+
+
+def _on_ray(poly, ang):
+    """Point where the ray from the world origin at `ang` crosses the closed outline."""
+    d = Vector((math.cos(ang), math.sin(ang)))
+    for i in range(len(poly)):
+        a, b = Vector(poly[i - 1]), Vector(poly[i])
+        e = b - a
+        den = d.x * e.y - d.y * e.x
+        if abs(den) < 1e-9:
+            continue
+        r = (a.x * e.y - a.y * e.x) / den
+        u = (a.x * d.y - a.y * d.x) / den
+        if r > 0 and 0.0 <= u <= 1.0:
+            return d * r
+    return None
+
+
+def build_mullions(M, mats, coll):
+    """Projecting aluminium mullions and one transom per storey on the vision glass.
+
+    The web glass shader draws its grid at constant plan angle (arc = angle * 28 m, lines at
+    0.725 + 1.45 k in three.js space), so the real profiles sit on the same angles. three.js
+    z is Blender -Y, hence the negated angle.
+    """
+    G_ = M.P["glass"]
+    w, depth = pv(G_, "mullion_width_m"), pv(G_, "mullion_depth_m")
+    head = pv(G_, "transom_above_slab_m")
+    inset = pv(G_, "inset_behind_frame_m")
+    spacing = pv(M.P["exoskeleton"], "mullion_spacing_m")
+    radius = 28.0
+    angles = []
+    n = int(math.pi * radius / spacing) + 1
+    for i in range(-n, n + 1):
+        a = (spacing * 0.5 + spacing * i) / radius
+        if -math.pi < a <= math.pi:
+            angles.append(-a)
+    F = M.P.get("feature_band") or {}
+    band = int(pv(F, "approx_floor")) if F.get("enabled") else -1
+    objs = []
+    for k in range(M.n_levels - 1):
+        if k == band:
+            continue
+        o0, o1 = M.outline_inset(M.t(k), inset), M.outline_inset(M.t(k + 1), inset)
+        z0, z1 = M.z[k], M.z[k + 1] - M.slab_t
+        verts, faces, pts = [], [], []
+        for ang in angles:
+            a, b = _on_ray(o0, ang), _on_ray(o1, ang)
+            if a is None or b is None:
+                continue
+            out = Vector((math.cos(ang), math.sin(ang), 0.0))
+            side = Vector((-out.y, out.x, 0.0)) * (w / 2)
+            base = len(verts)
+            for p, z in ((a, z0), (b, z1)):
+                c = Vector((p.x, p.y, z))
+                verts += [c - side, c - side + out * depth, c + side + out * depth, c + side]
+            # front and two returns only: the back face sits on the glass
+            for i0, i1 in ((0, 1), (1, 2), (2, 3)):
+                faces.append((base + i1, base + i0, base + 4 + i0, base + 4 + i1))
+            u = (head) / (z1 - z0)
+            pts.append(a.lerp(b, u))
+        if len(pts) > 2:
+            zt = z0 + head
+            for i in range(len(pts)):
+                a, b = pts[i - 1], pts[i]
+                A, B = Vector((a.x, a.y, zt)), Vector((b.x, b.y, zt))
+                pv_, pf = prism(A + A.xy.to_3d().normalized() * depth * 0.3,
+                                B + B.xy.to_3d().normalized() * depth * 0.3, (0, 0, 1), depth * 0.6, w)
+                base = len(verts)
+                verts += [Vector(p) for p in pv_]
+                faces += [tuple(i + base for i in f) for f in pf[2:]]  # drop the end caps, they butt together
+        objs.append(new_obj(f"CURV_Frame_Mullions_{k:03d}", verts, faces, mats["mullion"], coll))
+    return objs
+
+
+def build_roof_plant(M, mats, coll):
+    """Packaged HVAC units with fan cowls on the roof, south of the plant screen."""
+    n = int(pv(M.P["roof"], "hvac_units"))
+    z = M.z[M.n_levels - 1]
+    casing, cowls = [], []
+    for i in range(n):
+        cx = -12.0 + 8.0 * (i % 2)
+        cy = -14.0 - 4.6 * (i // 2)
+        p0, p1 = M.xform((cx - 2.2, cy), 1.0), M.xform((cx + 2.2, cy), 1.0)
+        casing.append(prism((p0[0], p0[1], z + 1.1), (p1[0], p1[1], z + 1.1), (0, 0, 1), 2.6, 1.6))
+        for dx in (-1.1, 1.1):
+            c = M.xform((cx + dx, cy), 1.0)
+            ring = [(c[0] + 0.8 * math.cos(j * math.tau / 12), c[1] + 0.8 * math.sin(j * math.tau / 12)) for j in range(12)]
+            cowls.append(slab_data(ring, [], z + 1.9, z + 2.25))
+    v, f = merge(casing)
+    a = chamfer_edges(new_obj("CURV_Roof_Plant", v, f, mats["roof"], coll), 0.04)
+    v, f = merge(cowls)
+    b = new_obj("CURV_Roof_PlantCowls", v, f, mats["frame_dark"], coll)
+    return [a, b]
 
 
 def build_roof(M, mats, coll):

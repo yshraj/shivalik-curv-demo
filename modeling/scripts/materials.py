@@ -37,6 +37,7 @@ def build_materials(P):
         "frame": make("CURV_Frame_White", _hex(P["exoskeleton"]["frame_colour_hex"]["value"]), 0.45, 0.0, spec=0.4),
         "frame_dark": make("CURV_Frame_DarkMetal", _hex("#2B2E33"), 0.38, 1.0),
         "glass": make("CURV_Glass", _hex(P["glass"]["colour_hex"]["value"]), P["glass"]["roughness"], 0.0, alpha=0.82, spec=1.0),
+        "mullion": make("CURV_Mullion", _hex("#4A4F55"), 0.34, 1.0),
         "slab": make("CURV_Slab", _hex("#B9B8B3"), 0.85, 0.0, spec=0.2),
         "core": make("CURV_Core", _hex("#8F8E8A"), 0.9, 0.0, spec=0.15),
         "roof": make("CURV_Roof", _hex("#CFCFCB"), 0.7, 0.0),

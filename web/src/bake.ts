@@ -32,7 +32,7 @@ export const bakeModelUrl = (): string => {
  * Not baked: the roof parapet (its faces are buried in the slab and bake black), glass (glazing.ts shades its own depth, and a lightmap reads as dirt on it) and the dark louvre
  * band (3 m AO between tight louvres turns the whole band black and hides them).
  */
-const UNBAKED = new Set(['CURV_Glass', 'CURV_Frame_DarkMetal', 'CURV_Roof']);
+const UNBAKED = new Set(['CURV_Glass', 'CURV_Frame_DarkMetal', 'CURV_Roof', 'CURV_Mullion']);
 /**
  * The frame members are too narrow for a lightmap, so their baked light is a smoothed per-vertex attribute
  * (`_BAKE` in the GLB, `_bake` in three). Everything else reads atlas B (slabs, core, podium, sculpture).

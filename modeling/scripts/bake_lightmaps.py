@@ -74,6 +74,7 @@ WEIGHT = [
     # texel space. They still occlude their neighbours. This leaves atlas A to the narrow frame members.
     ("CURV_Atrium_Shaft", 0.01),
     ("CURV_Frame_RefugeBand", 0.02),
+    ("CURV_Frame_Mullions", 0.01),  # not sampled at runtime
     ("CURV_Atrium_Floor", 0.35),   # slab interior, mostly hidden: little texel space
     ("CURV_Core_N", 0.6),
     ("CURV_Roof_Parapet", 0.3),
@@ -82,6 +83,7 @@ WEIGHT = [
 # Material the runtime expects for each object (names are keys in web/src/tower.ts)
 MATERIAL_BY_PREFIX = [
     ("CURV_Atrium_Floor", "CURV_Slab"), ("CURV_Atrium_Shaft", "CURV_Glass"), ("CURV_Core_N", "CURV_Core"),
+    ("CURV_Frame_Mullions", "CURV_Mullion"),
     ("CURV_Frame_Members", "CURV_Frame_White"), ("CURV_Frame_RefugeBand", "CURV_Frame_DarkMetal"),
     ("CURV_Podium_Portal", "CURV_Accent_Warm"), ("CURV_Podium_Ramp", "CURV_Paving"),
     ("CURV_Roof_Parapet", "CURV_Roof"), ("CURV_Sculpture", "CURV_Sculpture"),
