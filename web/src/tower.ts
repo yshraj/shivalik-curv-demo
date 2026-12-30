@@ -373,23 +373,47 @@ ${glazing ? GLAZING_ROOM : ''}
   glass.customProgramCacheKey = () => `curv-glass-v${GV}-${+fx('sheen')}${+fx('spandrel')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
-  if (fx('band')) {
-    // G5: the refuge floor is an open, recessed level screened by louvres, not a flat black stripe
-    const y0 = slabY(TOWER_PARAMS.bandFloor - 1).toFixed(2), y1 = slabY(TOWER_PARAMS.bandFloor + 1).toFixed(2);
-    const pitch = (TOWER_PARAMS.floorToFloor / TOWER_PARAMS.bandLouvres).toFixed(4);
-    dark.onBeforeCompile = (sh) => {
-      sh.uniforms.uGlow = u.uGlow;
-      WPOS_VERT(sh);
+  // ArchViz: add procedural roughness variation to dark metal for subtle surface imperfections
+  dark.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlow = u.uGlow;
+    WPOS_VERT(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uGlow;${COMMON}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{
+  // Subtle roughness variation for brushed/weathered metal appearance
+  float rn = h21(vWPos.xz * 8.3 + vWPos.y * 2.1) * 0.5 + h21(vWPos.xz * 23.0 + vWPos.y * 7.0) * 0.5;
+  roughnessFactor = clamp(roughnessFactor + (rn - 0.5) * 0.18, 0.2, 0.8);
+}`);
+    if (fx('band')) {
+      // G5: the refuge floor is an open, recessed level screened by louvres, not a flat black stripe
+      const y0 = slabY(TOWER_PARAMS.bandFloor - 1).toFixed(2), y1 = slabY(TOWER_PARAMS.bandFloor + 1).toFixed(2);
+      const pitch = (TOWER_PARAMS.floorToFloor / TOWER_PARAMS.bandLouvres).toFixed(4);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform float uGlow;${COMMON}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 float cvBand = step(${y0}, vWPos.y) * step(vWPos.y, ${y1}) * (1.0 - step(0.5, abs(vWNor.y)));
 float cvSlat = gridLine(vWPos.y, ${pitch}, 0.11);
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.012, 0.012, 0.014), vec3(0.3, 0.31, 0.32), cvSlat), cvBand);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow * 0.16;`);
-    };
-  }
+    }
+  };
+  dark.customProgramCacheKey = () => `curv-dark-${+fx('band')}`;
+
+  // ArchViz: polished metal sculpture with subtle surface variation
+  const sculpture = new MeshStandardMaterial({ color: new Color('#c7cad0'), roughness: 0.16, metalness: 1, envMapIntensity: 2.2 });
+  sculpture.onBeforeCompile = (sh) => {
+    WPOS_VERT(sh);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>${COMMON}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+{
+  // Very subtle roughness variation for polished metal with micro-imperfections
+  float sn = h21(vWPos.xz * 15.0 + vWPos.y * 5.0) * 0.6 + h21(vWPos.xz * 42.0 + vWPos.y * 14.0) * 0.4;
+  roughnessFactor = clamp(roughnessFactor + (sn - 0.5) * 0.08, 0.08, 0.35);
+}`);
+  };
+  sculpture.customProgramCacheKey = () => 'curv-sculpture';
 
   const mats: Record<string, Material> = {
     CURV_Slab: new MeshStandardMaterial({ color: new Color('#8f8c84'), roughness: 0.84, metalness: 0 }),
@@ -399,7 +423,7 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
     CURV_Paving: new MeshStandardMaterial({ color: new Color('#b0aba0'), roughness: 0.86, metalness: 0 }),
     CURV_Accent_Warm: new MeshStandardMaterial({ color: new Color('#9c4a24'), roughness: 0.5, metalness: 0.1 }),
     CURV_Roof: new MeshStandardMaterial({ color: new Color('#a2a19b'), roughness: 0.72, metalness: 0 }),
-    CURV_Sculpture: new MeshStandardMaterial({ color: new Color('#c7cad0'), roughness: 0.16, metalness: 1, envMapIntensity: 2.2 }),
+    CURV_Sculpture: sculpture,
     CURV_Glass: glass,
   };
   for (const [k, v] of Object.entries(mats)) v.name = k;
