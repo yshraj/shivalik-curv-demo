@@ -100,7 +100,7 @@ export async function buildContext(q: Quality, aniso: number, onStep?: (label: s
 
   onStep?.('trees');
   const corridor = cameraCorridor();
-  const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor), q.mobile);
+  const trees: Trees = buildTrees(q.treeRadius, q.treeSpacing, buildings.footprints, KEEP_CLEAR.concat(corridor), q.mobile, q.vegetationLOD);
   group.add(trees.group);
   // `?fx=scrub`: tufts and gravel from OSM land use replace the trees.ts vacant-land scrub (which `?fx=none` keeps)
   const cover: Groundcover | null = fx('scrub') ? buildGroundcover(q.treeRadius, q.mobile, buildings.footprints.concat(KEEP_CLEAR, corridor)) : null;

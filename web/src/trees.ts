@@ -394,11 +394,16 @@ export interface Trees {
   dispose(): void;
 }
 
-export function buildTrees(radius: number, spacingScale: number, footprints: Obstacle[], keepClear: Obstacle[], mobile = false): Trees {
+export function buildTrees(radius: number, spacingScale: number, footprints: Obstacle[], keepClear: Obstacle[], mobile = false, vegetationLOD = 0): Trees {
   const sp = makeSpecies(mobile);
   const R = rng(4242);
   const obstacles = footprints.concat(keepClear);
-  const NEAR = 300;
+  // Adjust LOD distances based on vegetationLOD tier (0=high, 1=medium, 2=low)
+  // High quality: more LOD0/LOD1 at further distances
+  // Low quality: earlier transition to lower LODs
+  const LOD0_DIST = vegetationLOD === 0 ? 160 : vegetationLOD === 1 ? 100 : 60;
+  const LOD1_DIST = vegetationLOD === 0 ? 320 : vegetationLOD === 1 ? 220 : 140;
+  const NEAR = LOD1_DIST;
 
   const blocked = (x: number, z: number, pad = 5) => {
     for (const o of obstacles) if (x > o.x0 - pad && x < o.x1 + pad && z > o.z0 - pad && z < o.z1 + pad) return true;
@@ -430,7 +435,8 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
       const t = taken[i];
       if (Math.abs(t.x - x) < min && Math.abs(t.z - z) < min) return;
     }
-    const inst = { x, z, s: scale * (0.62 + R() * 0.78), r: R() * 6.28, sp: pick(median), lod: (d < 130 ? 0 : d < NEAR ? 1 : 2) as 0 | 1 | 2, tint: R() };
+    // Use vegetationLOD-adjusted distance thresholds for LOD selection
+    const inst = { x, z, s: scale * (0.62 + R() * 0.78), r: R() * 6.28, sp: pick(median), lod: (d < LOD0_DIST ? 0 : d < LOD1_DIST ? 1 : 2) as 0 | 1 | 2, tint: R() };
     insts.push(inst);
     taken.push(inst);
   };
