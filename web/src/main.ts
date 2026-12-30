@@ -151,9 +151,11 @@ let gtao: GTAOPass | null = null;
 if (!q.mobile && fx('gtao')) {
   gtao = new GTAOPass(scene, camera, 1, 1);
   gtao.blendIntensity = 1;
+  // ArchViz: tuned GTAO for natural architectural contact shadows
+  // Reduced radius prevents over-darkening in tight spaces
   gtao.updateGtaoMaterial({
-    radius: 2.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.0,
-    samples: 16, distanceFallOff: 1.0, screenSpaceRadius: false,
+    radius: 2.2, distanceExponent: 1.5, thickness: 1.0, scale: 1.0,
+    samples: 16, distanceFallOff: 1.2, screenSpaceRadius: false,
   });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 8 });
   composer.addPass(gtao);

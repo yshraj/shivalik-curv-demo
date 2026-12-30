@@ -37,11 +37,16 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   // S1: the shadow map is static and redrawn only on a time-of-day change, so desktop can afford 4096
   const shadowSize = fx('shadow') && !q.mobile ? Math.max(4096, q.shadowMap) : q.shadowMap;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
+  // ArchViz: tighter shadow camera bounds focused on tower + immediate surroundings
+  // This improves shadow resolution by reducing wasted coverage area
   const E = q.shadowExtent;
-  Object.assign(sun.shadow.camera, { left: -E, right: E, top: E, bottom: -E, near: 10, far: 1400 });
-  sun.shadow.bias = -0.00022;
-  if (fx('shadow')) sun.shadow.radius = q.mobile ? 1.6 : 2.6; // V7: PCF taps scale with radius, so the penumbra softens at no extra cost
-  sun.shadow.normalBias = 0.28;
+  const tightE = q.mobile ? E : E * 0.85; // Tighter bounds on desktop for sharper shadows
+  Object.assign(sun.shadow.camera, { left: -tightE, right: tightE, top: tightE, bottom: -tightE, near: 10, far: 1400 });
+  // ArchViz: improved shadow bias for clean contact shadows without peter-panning
+  sun.shadow.bias = -0.00018; // Slightly reduced to minimize shadow acne
+  // V7: PCF taps scale with radius, so the penumbra softens at no extra cost
+  if (fx('shadow')) sun.shadow.radius = q.mobile ? 1.6 : 2.2; // Softer penumbra for realism
+  sun.shadow.normalBias = 0.22; // Slightly reduced for sharper contact
   sun.target.position.set(TOWER.cx, 40, TOWER.cz);
   scene.add(sun, sun.target);
   const hemi = new HemisphereLight(0xbcd6f0, 0x8b8777, 1);
