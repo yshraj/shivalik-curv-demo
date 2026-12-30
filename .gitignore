@@ -80,3 +80,5 @@ REAL_ESTATE_3D_REVERSE_ENGINEERING.md
 
 # Exterior realism: raw third-party texture downloads (re-fetch with modeling/scripts/fetch_textures.py)
 modeling/textures/src/
+# Screenshot capture utility (not shipped)
+web/capture-screenshots.ts
