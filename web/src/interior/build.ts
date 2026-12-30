@@ -13,7 +13,8 @@ import {
 } from 'three';
 import type { Layout, Box } from './layout';
 import type { InteriorLib } from './lib';
-import type { Pt } from './walk';
+import type { Pt, Seg } from './walk';
+import { extractDoors, extractWalls } from './offices';
 
 /** Every GPU object the room owns, so exit can dispose all of them. */
 export interface Owned { geos: BufferGeometry[]; mats: (MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial)[]; texs: Texture[] }
@@ -436,7 +437,7 @@ function mullionPts(outline: Pt[], sp: number): { x: number; z: number; tx: numb
   return out;
 }
 
-export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuality: boolean, lib: InteriorLib): RoomBuild {
+export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuality: boolean, lib: InteriorLib, preloaded?: Group): RoomBuild {
   const owned: Owned = { geos: [], mats: [], texs: [] };
   const group = new Group();
   const fy = lib.floorY(L.level), cy = lib.ceilingY(L.level), ch = lib.CLEAR_HEIGHT;
@@ -661,16 +662,26 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     inst(new BoxGeometry(3.2, 0.03, 0.2), std({ color: '#c3c9cf', roughness: 0.35, metalness: 0.75 }), L.deskClusters.map((b) => at(b.cx, cy - 0.3, b.cz)));
   }
 
-  // ---- meeting rooms: glass partitions, hinged doors, timber floor, table and chairs ----
-  const partMat = basic({ color: '#bcd0dc', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide });
-  const wood = canvasTex(owned, 256, woodDraw, 1);
-  const woodN = normalFrom(owned, 256, woodBump, 1, 2);
-  const woodM = std({ map: wood, normalMap: woodN, roughness: 0.42 });
-  const floorWood = canvasTex(owned, 256, woodDraw, 1 / 1.4);
-  const roomFloor = std({ map: floorWood, normalMap: woodN, roughness: 0.5 });
-  const metal = std({ color: '#3a3f46', roughness: 0.35, metalness: 0.75 });
-  const doorPivots: Group[] = [];
-  for (const r of L.rooms) {
+  // ---- preloaded GLB or procedural furniture ----
+  let doorPivots: Group[] = [];
+  const preloadedWallSegs: Seg[] = [];
+
+  if (preloaded) {
+    // Use the Sketchfab GLB: add it to the room, extract doors and walls
+    preloaded.position.set(0, fy, 0);
+    group.add(preloaded);
+    doorPivots = extractDoors(preloaded);
+    preloadedWallSegs.push(...extractWalls(preloaded));
+  } else {
+    // ---- meeting rooms: glass partitions, hinged doors, timber floor, table and chairs ----
+    const partMat = basic({ color: '#bcd0dc', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide });
+    const wood = canvasTex(owned, 256, woodDraw, 1);
+    const woodN = normalFrom(owned, 256, woodBump, 1, 2);
+    const woodM = std({ map: wood, normalMap: woodN, roughness: 0.42 });
+    const floorWood = canvasTex(owned, 256, woodDraw, 1 / 1.4);
+    const roomFloor = std({ map: floorWood, normalMap: woodN, roughness: 0.5 });
+    const metal = std({ color: '#3a3f46', roughness: 0.35, metalness: 0.75 });
+    for (const r of L.rooms) {
     const { cx, cz, hx, hz } = r.box;
     const zS = cz - hz;
     // partition with the door gap left open: two south pieces, then the east, north and west walls
@@ -798,6 +809,7 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
     add(new Mesh(geo(rbox(c.hx * 2, 1.02, c.hz * 2)), std({ map: slat, roughness: 0.6 }))).position.set(c.cx, fy + 0.53, c.cz);
     add(new Mesh(geo(rbox(c.hx * 2 + 0.08, 0.05, c.hz * 2 + 0.08)), std({ color: '#e9e7e2', roughness: 0.25 }))).position.set(c.cx, fy + 1.07, c.cz);
   }
+  } // end of else (procedural furniture)
 
 
   // warm light: a few point lights under the ceiling (no shadows)

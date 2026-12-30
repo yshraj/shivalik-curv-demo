@@ -17,6 +17,7 @@ import type { InteriorLib } from './lib';
 import { buildRoom, type RoomBuild } from './build';
 import { distPtSeg, type Collider, type Seg } from './walk';
 import type { Layout } from './layout';
+import { hasOffice, loadOffice } from './offices';
 
 const FLY_S = 1.1;     // camera ease from the tower view to the floor
 const FADE_S = 0.35;   // fade to and from black
@@ -115,10 +116,42 @@ export class Room {
     this.ensureCube();
     this.ensureEnv();
     this.capture();
-    this.B = buildRoom(L, this.cubeRT!.texture, this.centre, this.lowQ, this.lib);
-    this.iScene.add(this.B.group);
-    this.door = this.B.doorPivots.map((pivot, i) => {
+
+    // Check if this floor has a Sketchfab office GLB
+    if (hasOffice(level)) {
+      // Show loading hint while GLB loads
+      this.ui.hint.textContent = 'Loading office...';
+      this.ui.hint.hidden = false;
+      
+      loadOffice(level)
+        .then((preloaded) => {
+          this.ui.hint.hidden = true;
+          this.B = buildRoom(L, this.cubeRT!.texture, this.centre, this.lowQ, this.lib, preloaded);
+          this.finishEnter(L);
+        })
+        .catch((err) => {
+          console.warn(`Failed to load office GLB for level ${level}, falling back to procedural:`, err);
+          this.ui.hint.hidden = true;
+          this.B = buildRoom(L, this.cubeRT!.texture, this.centre, this.lowQ, this.lib);
+          this.finishEnter(L);
+        });
+    } else {
+      // No GLB for this floor, use procedural generation
+      this.B = buildRoom(L, this.cubeRT!.texture, this.centre, this.lowQ, this.lib);
+      this.finishEnter(L);
+    }
+  }
+
+  /** Complete the enter sequence after the room is built. */
+  private finishEnter(L: Layout): void {
+    this.iScene.add(this.B!.group);
+    this.door = this.B!.doorPivots.map((pivot, i) => {
       const r = L.rooms[i];
+      if (!r) {
+        // For preloaded GLBs, doors may not match L.rooms, use pivot position
+        const mid = { x: pivot.position.x + DOOR_W / 2, z: pivot.position.z };
+        return { hingeX: pivot.position.x, hingeZ: pivot.position.z, seg: { ax: pivot.position.x, az: pivot.position.z, bx: pivot.position.x + DOOR_W, bz: pivot.position.z, on: true }, pivot, a: 0, target: 0, mid };
+      }
       const mid = { x: r.door.hingeX + DOOR_W / 2, z: r.door.hingeZ };
       return { hingeX: r.door.hingeX, hingeZ: r.door.hingeZ, seg: r.door.leaf, pivot, a: 0, target: 0, mid };
     });
@@ -134,7 +167,7 @@ export class Room {
     this.state = 'flying';
     this.addInputListeners();
     this.flyT = 0;
-    this.ui.levelLabel.textContent = `Level ${level} · Illustrative fit-out`;
+    this.ui.levelLabel.textContent = `Level ${this.level} · Illustrative fit-out`;
   }
 
   /** Begin the fade back to the tower. The tower view is restored by the rig on the next frame after it ends. */
