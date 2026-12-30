@@ -24,8 +24,8 @@ const DEFAULT_ON = [
   'hdri',
 ] as const;
 // PBR textures: enabled by default for desktop visual quality
-// Add 'pbr' to this separate array and merge it into DEFAULT_ON to enable by default
-const PBR_DEFAULT = ['pbr'] as const;
+// 'bevels' loads the micro-beveled geometry for improved edge highlights
+const PBR_DEFAULT = ['pbr', 'bevels'] as const;
 // `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
 // `exomat` is a test-only exoskeleton material (warmer, darker, rougher white); off until chosen.
 const DEFAULT_OFF = ['bloom', 'exomat'] as const;

@@ -18,8 +18,15 @@ import {
 import { fx } from './fx';
 
 const BASE = import.meta.env.BASE_URL;
-/** The lightmap model. ?fx=none and ?fx=-bake load the original curv.glb (the baseline). */
-export const bakeModelUrl = (): string => `${BASE}models/${fx('bake') ? 'curv_lm.glb' : 'curv.glb'}`;
+/** 
+ * The lightmap model. ?fx=none and ?fx=-bake load the original curv.glb (the baseline).
+ * ?fx=bevels loads the beveled model (curv_beveled.glb) for improved edge highlights.
+ */
+export const bakeModelUrl = (): string => {
+  if (fx('bake')) return `${BASE}models/curv_lm.glb`;
+  if (fx('bevels')) return `${BASE}models/curv_beveled.glb`;
+  return `${BASE}models/curv.glb`;
+};
 
 /**
  * Not baked: the roof parapet (its faces are buried in the slab and bake black), glass (glazing.ts shades its own depth, and a lightmap reads as dirt on it) and the dark louvre
