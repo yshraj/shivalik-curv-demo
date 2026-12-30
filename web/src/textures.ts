@@ -42,18 +42,33 @@ function configurePBRTexture(tex: Texture, isColor: boolean, tileSize: number) {
 
 /**
  * Create a texture manager that loads PBR texture sets.
- * @param _quality Device quality tier for texture resolution selection (reserved for future LOD)
+ * @param quality Device quality tier for texture resolution selection
  */
-export function createTextureManager(_quality: Quality): TextureManager {
+export function createTextureManager(quality: Quality): TextureManager {
   const loader = new TextureLoader();
   const cache = new Map<string, TextureSet>();
   const pending = new Map<string, Promise<TextureSet>>();
+  const texSize = quality.pbrTexSize; // 1024 desktop, 512 mobile
 
   async function loadTexture(url: string, isColor: boolean, tileSize: number): Promise<Texture> {
     return new Promise((resolve, reject) => {
       loader.load(
         url,
-        (tex) => resolve(configurePBRTexture(tex, isColor, tileSize)),
+        (tex) => {
+          // Downscale texture if source is larger than quality tier allows
+          if (tex.image && (tex.image.width > texSize || tex.image.height > texSize)) {
+            const canvas = document.createElement('canvas');
+            const scale = texSize / Math.max(tex.image.width, tex.image.height);
+            canvas.width = Math.round(tex.image.width * scale);
+            canvas.height = Math.round(tex.image.height * scale);
+            const ctx = canvas.getContext('2d')!;
+            ctx.drawImage(tex.image, 0, 0, canvas.width, canvas.height);
+            // Three.js accepts canvas as a valid image source
+            tex.image = canvas as unknown as HTMLImageElement;
+            tex.needsUpdate = true;
+          }
+          resolve(configurePBRTexture(tex, isColor, tileSize));
+        },
         undefined,
         () => reject(new Error(`Failed to load texture: ${url}`)),
       );

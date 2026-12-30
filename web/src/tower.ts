@@ -473,18 +473,114 @@ ${glazing ? GLAZING_ROOM : ''}
   glass.customProgramCacheKey = () => `curv-glass-v${GV}-${+fx('sheen')}${+fx('spandrel')}${+panes}${+blinds}${+lobby}${+probe}${+facade}${+glazing}`;
 
   const dark = new MeshStandardMaterial({ color: new Color('#2f343a'), roughness: 0.46, metalness: 0.55 });
+  
+  // Metal PBR texture uniforms (loaded async, null until ready)
+  const metalU = {
+    uMetalColor: { value: null as Texture | null },
+    uMetalNormal: { value: null as Texture | null },
+    uMetalRoughness: { value: null as Texture | null },
+    uMetalPBRReady: { value: 0 },
+  };
+  
+  // Load metal PBR textures async if PBR is enabled
+  if (usePBR) {
+    const q = detectQuality();
+    const mgr = getTextureManager(q);
+    mgr.load('metal', 1).then((set) => {
+      metalU.uMetalColor.value = set.color;
+      metalU.uMetalNormal.value = set.normal;
+      metalU.uMetalRoughness.value = set.roughness;
+      metalU.uMetalPBRReady.value = 1;
+      dark.needsUpdate = true;
+    }).catch((err) => console.warn('PBR metal textures failed to load:', err));
+  }
+  
   // ArchViz: add procedural roughness variation to dark metal for subtle surface imperfections
   dark.onBeforeCompile = (sh) => {
     sh.uniforms.uGlow = u.uGlow;
+    if (usePBR) {
+      sh.uniforms.uMetalColor = metalU.uMetalColor;
+      sh.uniforms.uMetalNormal = metalU.uMetalNormal;
+      sh.uniforms.uMetalRoughness = metalU.uMetalRoughness;
+      sh.uniforms.uMetalPBRReady = metalU.uMetalPBRReady;
+    }
     WPOS_VERT(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uGlow;${COMMON}`)
+      .replace('#include <common>', `#include <common>\nuniform float uGlow;${COMMON}${usePBR ? `
+uniform sampler2D uMetalColor;
+uniform sampler2D uMetalNormal;
+uniform sampler2D uMetalRoughness;
+uniform float uMetalPBRReady;` : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>${usePBR ? `
+{
+  // PBR metal texture - triplanar mapping using world position
+  // 1m tile size for metal panels
+  vec2 mUvXZ = vWPos.xz * 1.0;
+  vec2 mUvXY = vWPos.xy * 1.0;
+  vec2 mUvYZ = vWPos.yz * 1.0;
+  
+  // Triplanar blend weights
+  vec3 blendW = abs(vWNor);
+  blendW = max(blendW - 0.2, 0.0);
+  blendW /= (blendW.x + blendW.y + blendW.z);
+  
+  if (uMetalPBRReady > 0.5) {
+    // Sample color from each plane and blend
+    vec3 mColXZ = texture2D(uMetalColor, mUvXZ).rgb;
+    vec3 mColXY = texture2D(uMetalColor, mUvXY).rgb;
+    vec3 mColYZ = texture2D(uMetalColor, mUvYZ).rgb;
+    vec3 mCol = mColXZ * blendW.y + mColXY * blendW.z + mColYZ * blendW.x;
+    
+    // Blend PBR texture with base color (subtle application for metallic surface)
+    diffuseColor.rgb *= mix(vec3(1.0), mCol * 1.2, 0.5);
+  }
+}` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 {
   // Subtle roughness variation for brushed/weathered metal appearance
   float rn = h21(vWPos.xz * 8.3 + vWPos.y * 2.1) * 0.5 + h21(vWPos.xz * 23.0 + vWPos.y * 7.0) * 0.5;
   roughnessFactor = clamp(roughnessFactor + (rn - 0.5) * 0.18, 0.2, 0.8);
-}`);
+}${usePBR ? `
+{
+  // PBR roughness texture - triplanar blend
+  vec2 mUvXZ = vWPos.xz * 1.0;
+  vec2 mUvXY = vWPos.xy * 1.0;
+  vec2 mUvYZ = vWPos.yz * 1.0;
+  vec3 blendW = abs(vWNor);
+  blendW = max(blendW - 0.2, 0.0);
+  blendW /= (blendW.x + blendW.y + blendW.z);
+  
+  if (uMetalPBRReady > 0.5) {
+    float rXZ = texture2D(uMetalRoughness, mUvXZ).r;
+    float rXY = texture2D(uMetalRoughness, mUvXY).r;
+    float rYZ = texture2D(uMetalRoughness, mUvYZ).r;
+    float mRough = rXZ * blendW.y + rXY * blendW.z + rYZ * blendW.x;
+    // Blend with base roughness - subtle modulation for brushed metal
+    roughnessFactor = mix(roughnessFactor, mRough, 0.4);
+  }
+}` : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${usePBR ? `
+{
+  // PBR normal texture - triplanar blend for metal surface detail
+  vec2 mUvXZ = vWPos.xz * 1.0;
+  vec2 mUvXY = vWPos.xy * 1.0;
+  vec2 mUvYZ = vWPos.yz * 1.0;
+  vec3 blendW = abs(vWNor);
+  blendW = max(blendW - 0.2, 0.0);
+  blendW /= (blendW.x + blendW.y + blendW.z);
+  
+  if (uMetalPBRReady > 0.5) {
+    vec3 nXZ = texture2D(uMetalNormal, mUvXZ).xyz * 2.0 - 1.0;
+    vec3 nXY = texture2D(uMetalNormal, mUvXY).xyz * 2.0 - 1.0;
+    vec3 nYZ = texture2D(uMetalNormal, mUvYZ).xyz * 2.0 - 1.0;
+    vec3 mNorm = nXZ * blendW.y + nXY * blendW.z + nYZ * blendW.x;
+    
+    // Fade out at distance to prevent aliasing
+    float fade = 1.0 - smoothstep(40.0, 100.0, length(vWPos - cameraPosition));
+    // Apply normal perturbation - subtle for metallic surfaces
+    normal = normalize(normal + mNorm * 0.25 * fade);
+  }
+}` : ''}`);
     if (fx('band')) {
       // G5: the refuge floor is an open, recessed level screened by louvres, not a flat black stripe
       const y0 = slabY(TOWER_PARAMS.bandFloor - 1).toFixed(2), y1 = slabY(TOWER_PARAMS.bandFloor + 1).toFixed(2);
@@ -498,7 +594,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.012, 0.012, 0.014), vec3(0.3
 totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow * 0.16;`);
     }
   };
-  dark.customProgramCacheKey = () => `curv-dark-${+fx('band')}`;
+  dark.customProgramCacheKey = () => `curv-dark-${+fx('band')}${+usePBR}`;
 
   // ArchViz: polished metal sculpture with subtle surface variation
   const sculpture = new MeshStandardMaterial({ color: new Color('#c7cad0'), roughness: 0.16, metalness: 1, envMapIntensity: 2.2 });
