@@ -607,7 +607,8 @@ uniform sampler2D uPavingRoughness;
 uniform sampler2D uAsphaltColor;
 uniform sampler2D uAsphaltNormal;
 uniform sampler2D uAsphaltRoughness;
-uniform float uPBRReady;` : '';
+uniform float uPBRReady;
+float cvPaved = 0.0;` : '';
     
     // PBR integration: sample paving texture for the tower forecourt area, asphalt for roads
     // Uses world position to identify areas based on PLOT coordinates
@@ -622,18 +623,14 @@ uniform float uPBRReady;` : '';
     // Tower forecourt detection: roughly x[-65, 65], z[-70, 70] with curved west edge
     float inForecourt = step(-65.0, vWorldPos.x) * step(vWorldPos.x, 65.0) 
                       * step(-70.0, vWorldPos.z) * step(vWorldPos.z, 70.0);
-    // Road detection: check if albedo is dark (road-like)
-    float isRoad = step(diffuseColor.r + diffuseColor.g + diffuseColor.b, 0.6);
-    
-    if (inForecourt > 0.5 && isRoad < 0.5) {
-      // Paving for forecourt
-      vec3 pavCol = texture2D(uPavingColor, pUv).rgb;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * pavCol * 1.3, pbrFade * 0.55);
-    } else if (isRoad > 0.5) {
-      // Asphalt for roads
-      vec3 aspCol = texture2D(uAsphaltColor, aUv).rgb;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * aspCol * 1.2, pbrFade * 0.45);
-    }
+    // paving only where the painted map is neutral: lawns and planting keep their own colour.
+    // Carriageways are separate meshes (roads.ts) and carry their own asphalt grain.
+    float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+    float lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+    cvPaved = inForecourt * (1.0 - smoothstep(0.18, 0.3, (hi - lo) / max(hi, 1e-3))) * step(0.12, hi);
+    vec3 pavCol = texture2D(uPavingColor, pUv).rgb;
+    float pavMean = dot(textureLod(uPavingColor, vec2(0.5), 12.0).rgb, vec3(0.333));
+    diffuseColor.rgb *= mix(1.0, clamp(dot(pavCol, vec3(0.333)) / max(pavMean, 0.05), 0.55, 1.35), cvPaved * pbrFade * 0.8);
   }` : '';
     
     shader.fragmentShader = shader.fragmentShader
@@ -655,36 +652,17 @@ uniform float uPBRReady;` : '';
     if (pbrUniforms && FX_PBR) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if (uPBRReady > 0.5) {
-    vec2 pUv = vWorldPos.xz * 0.5;
-    vec2 aUv = vWorldPos.xz * 0.33;
-    float dCam = length(vWorldPos - cameraPosition);
-    float pbrFade = 1.0 - smoothstep(30.0, 80.0, dCam);
-    
-    float inForecourt = step(-65.0, vWorldPos.x) * step(vWorldPos.x, 65.0) 
-                      * step(-70.0, vWorldPos.z) * step(vWorldPos.z, 70.0);
-    
-    // Sample normals and blend
-    vec3 pavNorm = texture2D(uPavingNormal, pUv).xyz * 2.0 - 1.0;
-    vec3 aspNorm = texture2D(uAsphaltNormal, aUv).xyz * 2.0 - 1.0;
-    vec3 pbrNorm = mix(aspNorm, pavNorm, inForecourt);
-    normal = normalize(normal + pbrNorm * 0.25 * pbrFade);
+    float pbrFade = 1.0 - smoothstep(30.0, 80.0, length(vWorldPos - cameraPosition));
+    vec3 pn = texture2D(uPavingNormal, vWorldPos.xz * 0.5).xyz * 2.0 - 1.0;
+    // ground plane: texture u runs along world x, v along -z
+    normal = normalize(normal + mat3(viewMatrix) * vec3(pn.x, 0.0, pn.y) * 0.5 * pbrFade * cvPaved);
   }`);
 
       // Add PBR roughness integration
       shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   if (uPBRReady > 0.5) {
-    vec2 pUv = vWorldPos.xz * 0.5;
-    vec2 aUv = vWorldPos.xz * 0.33;
-    float dCam = length(vWorldPos - cameraPosition);
-    float pbrFade = 1.0 - smoothstep(40.0, 100.0, dCam);
-    
-    float inForecourt = step(-65.0, vWorldPos.x) * step(vWorldPos.x, 65.0) 
-                      * step(-70.0, vWorldPos.z) * step(vWorldPos.z, 70.0);
-    
-    float pavRough = texture2D(uPavingRoughness, pUv).r;
-    float aspRough = texture2D(uAsphaltRoughness, aUv).r;
-    float pbrRough = mix(aspRough, pavRough, inForecourt);
-    roughnessFactor = mix(roughnessFactor, pbrRough, pbrFade * 0.4);
+    float pbrFade = 1.0 - smoothstep(40.0, 100.0, length(vWorldPos - cameraPosition));
+    roughnessFactor = mix(roughnessFactor, texture2D(uPavingRoughness, vWorldPos.xz * 0.5).r, pbrFade * cvPaved);
   }`);
     }
   };

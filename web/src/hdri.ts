@@ -73,7 +73,7 @@ export function createHDRIManager(_renderer: WebGLRenderer): HDRIManager {
     getIntensity(tod: number): number {
       // Intensity adjustment per TOD
       switch (tod) {
-        case 0: return 1.0;    // Day: full intensity
+        case 0: return 0.62;   // Day: sky fill well under the sun so form reads
         case 1: return 0.85;   // Golden hour: slightly reduced
         case 2: return 0.5;    // Dusk: half intensity
         case 3: return 0.1;    // Night: minimal

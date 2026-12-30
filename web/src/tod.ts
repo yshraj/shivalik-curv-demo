@@ -54,9 +54,9 @@ type Spec = {
  */
 const SPECS: Spec[] = [
   {
-    sunAz: 228, sunEl: 42, sunColor: '#fff0d6', sunInt: 3.5,
+    sunAz: 228, sunEl: 32, sunColor: '#fff0d6', sunInt: 3.5,
     hemiSky: '#a9c6ea', hemiGround: '#6c685a', hemiInt: 0.55,
-    fog: '#bdd0e6', fogDensity: 0.00066, exposure: 1.0,
+    fog: '#b3c8e2', fogDensity: 0.00048, exposure: 0.88,
     zenith: '#2468bd', horizon: '#b6cde8', cloudLit: '#ffffff', cloudShade: '#aab8c9',
     cover: 0.44, stars: 0, glow: 0, lamp: 0, envInt: 1.0, disc: 1, night: 0,
     bloom: 0.1, aoInt: 1.0, facadeWash: '#ffe9c8', washInt: 0,
@@ -66,7 +66,7 @@ const SPECS: Spec[] = [
     sunAz: 276, sunEl: 6.5, sunColor: '#ffb066', sunInt: 5.4,
     hemiSky: '#9fb3d8', hemiGround: '#7a6553', hemiInt: 0.6,
     // V5-022: 0.00096 dissolved everything past 600 m into beige; 0.00074 keeps the haze but lets the road network read
-    fog: '#d9c4b0', fogDensity: 0.00074, exposure: 1.0,
+    fog: '#d3bba4', fogDensity: 0.0006, exposure: 0.92,
     zenith: '#4c7ab6', horizon: '#f7d3a6', cloudLit: '#ffd4a4', cloudShade: '#8d8098',
     cover: 0.5, stars: 0, glow: 0.12, lamp: 0.25, envInt: 0.95, disc: 1, night: 0.25,
     bloom: 0.22, aoInt: 0.9, facadeWash: '#ffe2bb', washInt: 0.1,
@@ -86,7 +86,7 @@ const SPECS: Spec[] = [
   {
     sunAz: 104, sunEl: 34, sunColor: '#8aa0e0', sunInt: 0.2,
     // night: near-black navy zenith, a faint sodium/LED glow over the city at the horizon
-    hemiSky: '#2a3658', hemiGround: '#0e1018', hemiInt: 0.5,
+    hemiSky: '#33446e', hemiGround: '#181a24', hemiInt: 0.8,
     fog: '#1a2034', fogDensity: 0.00092, exposure: 1.2,
     zenith: '#070c22', horizon: '#3a3a4e', cloudLit: '#4a4c66', cloudShade: '#141a30',
     cover: 0.4, stars: 0.35, glow: 1, lamp: 1, envInt: 0.75, disc: 0.0, night: 1,
@@ -100,7 +100,7 @@ const SPECS: Spec[] = [
 // pink; a neutral warm grey and a cream lit side read as a natural golden sky. Other keyframes unchanged.
 if (fx('cumulus')) Object.assign(SPECS[1], { cloudShade: '#a59c9a', cloudLit: '#fff0dc' });
 // L1: a south-south-east day sun rakes the curved west face the hero stop looks at.
-if (fx('sun')) SPECS[0].sunAz = 160;
+if (fx('sun')) SPECS[0].sunAz = 204;
 // L3: a neutral warm-white wash keeps the frame reading white at blue hour and night.
 if (fx('frame')) {
   Object.assign(SPECS[2], { facadeWash: '#fff1e2', washInt: 0.55 });
@@ -110,7 +110,7 @@ if (fx('frame')) {
 // The hemisphere light and the sky environment map both supply ambient light, which flattened every
 // surface. Keep the environment as the ambient source and give the lost level back to the sun.
 if (fx('balance')) {
-  Object.assign(SPECS[0], { hemiInt: 0.15, envInt: 0.9, sunInt: 4.1 });
+  Object.assign(SPECS[0], { hemiInt: 0.12, envInt: 0.85, sunInt: 4.6 });
   Object.assign(SPECS[1], { hemiInt: 0.2, sunInt: 5.8 });
 }
 

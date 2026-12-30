@@ -86,7 +86,7 @@ function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
   const nor = new Float32Array(p.count * 3);
   const c = new Color();
   // `?fx=trees`: the core sits inside its leaf cards, so it is smaller and darker
-  const core = FX_SSS ? 0.5 : FX_TREES ? 0.7 : 1;
+  const core = FX_SSS ? 0.34 : FX_TREES ? 0.7 : 1;
   const expo = FX_SSS ? new Float32Array(p.count) : null;
   for (let i = 0; i < p.count; i++) {
     const x0 = p.getX(i), y0 = p.getY(i), z0 = p.getZ(i);
@@ -271,7 +271,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
   parts.forEach((p) => p.dispose());
   geo.computeBoundingSphere();
   // `?fx=trees`: 8 cards per lobe at LOD0 and 4 at LOD1 (half on mobile); V5 used 2 and 1
-  const per = FX_SSS ? (lod === 0 ? (mobile ? 8 : 14) : (mobile ? 4 : 7)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
+  const per = FX_SSS ? (lod === 0 ? (mobile ? 16 : 46) : (mobile ? 6 : 16)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
   const fringe = lod === 2 ? null : fringeGeo(cards, per, seed, pal);
   // `?fx=leafsss`: exposure is set per crown (height and radius), so it reads as a canopy gradient, not per ball
   if (FX_SSS) { const rad = cfg.len * 1.1 + cfg.clusterR; crownExposure(geo, th, rad); if (fringe) crownExposure(fringe, th, rad); }
@@ -290,14 +290,16 @@ function leafMask(size = 256, sss = false) {
   if (sss) { c.fillStyle = '#000'; c.fillRect(0, 0, size, size); } else c.clearRect(0, 0, size, size);
   const R = rng(9182);
   const cx = size / 2, cy = size / 2;
-  for (let i = 0, n = FX_TREES ? 480 : 320; i < n; i++) {
+  // a sprig of separate pointed leaves with sky between them, so the outline reads as foliage at eye level
+  for (let i = 0, n = FX_SSS ? 130 : FX_TREES ? 480 : 320; i < n; i++) {
     const a = R() * Math.PI * 2;
     const rad = Math.pow(R(), 0.62) * size * 0.46;
     const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad * 0.86;
     const rr = FX_TREES ? size * (0.018 + R() * 0.032) * (1 - rad / (size * 0.52) * 0.4) : size * (0.014 + R() * 0.03) * (1 - rad / (size * 0.52) * 0.4);
     c.fillStyle = '#fff';
     c.save(); c.translate(x, y); c.rotate(a + (R() - 0.5) * 1.4);
-    c.beginPath(); c.ellipse(0, 0, rr * 2.1, rr * 0.8, 0, 0, 6.3); c.fill();
+    const ll = rr * (FX_SSS ? 2.6 : 2.1), lw = rr * (FX_SSS ? 0.95 : 0.8);
+    c.beginPath(); c.moveTo(-ll, 0); c.quadraticCurveTo(0, -lw * 1.6, ll, 0); c.quadraticCurveTo(0, lw * 1.6, -ll, 0); c.fill();
     c.restore();
   }
   const t = new CanvasTexture(cv);
@@ -318,13 +320,13 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
     for (let k = 0; k < per; k++) {
       const a = R() * Math.PI * 2, b = Math.acos(1 - 1.6 * R());
       const nx = Math.sin(b) * Math.cos(a), ny = Math.cos(b), nz = Math.sin(b) * Math.sin(a);
-      const w = l.r * (FX_TREES ? 0.55 + 0.35 * R() : 0.95 + R() * 0.5);
+      const w = l.r * (FX_SSS ? 0.27 + 0.2 * R() : FX_TREES ? 0.55 + 0.35 * R() : 0.95 + R() * 0.5);
       const g = new PlaneGeometry(w * 2, w * 1.7);
       g.rotateZ((R() - 0.5) * 1.6);
       g.rotateY(a + Math.PI / 2);
       g.rotateX((R() - 0.5) * 0.8);
       if (FX_SSS && R() < 0.33) g.rotateX(Math.PI * (0.3 + 0.2 * R()));
-      const out = FX_SSS ? 0.88 : 0.72;
+      const out = FX_SSS ? 0.45 + 0.7 * Math.sqrt(R()) : 0.72;
       g.translate(l.x + nx * l.r * out, l.y + ny * l.r * l.flat * out, l.z + nz * l.r * out);
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
@@ -341,7 +343,7 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
         g.setAttribute('normal', new Float32BufferAttribute(bn, 3));
       }
       const t = Math.min(1, Math.max(0, 0.5 + 0.5 * ny));
-      c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45);
+      c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45).multiplyScalar(FX_SSS ? 0.7 + 0.6 * R() : 1);
       for (let q = 0; q < n; q++) { col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
       g.setAttribute('color', new Float32BufferAttribute(col, 3));
       parts.push(g.index ? g.toNonIndexed() : g);
