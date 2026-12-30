@@ -63,7 +63,7 @@ export function createFloorPanel(h: FloorPanelHandlers): FloorPanel {
   row.append(down, up);
   const enter = el('button', 'fpPrimary', 'Enter floor');
   enter.type = 'button';
-  const coarseNote = el('p', 'fpCoarse', 'Walking inside works on desktop for now.');
+  const coarseNote = el('p', 'fpCoarse', 'Touch controls: joystick to move, drag to look.');
   const disc = el('p', 'fpDisc', DISCLAIMER);
   root.append(head, sub, dl, note, row, enter, coarseNote, disc);
   document.body.appendChild(root);
@@ -78,7 +78,9 @@ export function createFloorPanel(h: FloorPanelHandlers): FloorPanel {
     down.disabled = level <= 1;
     up.disabled = level >= TOP_LEVEL;
     const canEnter = enterable(level);
-    enter.hidden = coarse || !canEnter;
+    // Show Enter button on both desktop and mobile now that touch controls are supported
+    enter.hidden = !canEnter;
+    // Show coarse note with touch control instructions on mobile
     coarseNote.hidden = !coarse || !canEnter;
   };
   const onClick = (e: Event) => {

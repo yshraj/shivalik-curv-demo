@@ -50,3 +50,44 @@
 @media (prefers-reduced-motion: reduce) { #ifade { transition: none; } }
 
 body[data-interior] #reset { display: none !important; }
+
+/* Virtual joystick for mobile touch control */
+.joystick-outer {
+  position: fixed;
+  z-index: 26;
+  left: 24px;
+  bottom: 24px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(10, 14, 22, .5);
+  border: 2px solid rgba(255, 255, 255, .25);
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.joystick-outer[hidden] { display: none; }
+.joystick-inner {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(238, 241, 245, .85);
+  border: 1px solid rgba(255, 255, 255, .4);
+  touch-action: none;
+  transition: transform 0.05s ease-out;
+}
+
+/* Touch look area indicator (right half of screen) - subtle visual hint */
+.touch-look-hint {
+  position: fixed;
+  z-index: 24;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: none;
+  opacity: 0;
+}

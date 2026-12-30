@@ -18,19 +18,24 @@ import { buildRoom, type RoomBuild } from './build';
 import { distPtSeg, type Collider, type Seg } from './walk';
 import type { Layout } from './layout';
 import { hasOffice, loadOffice } from './offices';
+import { VirtualJoystick } from './joystick';
 
 const FLY_S = 1.1;     // camera ease from the tower view to the floor
 const FADE_S = 0.35;   // fade to and from black
 const WALK = 1.6, RUN = 2.8; // m/s (WALK is an estimate of a relaxed pace)
 const BODY_R = 0.3;    // collision radius of the visitor (ESTIMATED)
 const LOOK_K = 0.0022; // rad per pixel of mouse movement
+const TOUCH_LOOK_K = 0.004; // rad per pixel of touch movement (more sensitive for smaller screens)
 const DOOR_W = 0.9;
 const DOOR_RATE = 3.5; // 1/s, exponential ease of the door
 const KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift']);
 /** Keys that main.ts would otherwise turn into rig changes (orbit, zoom, reset) while the walkthrough is on. */
 const BLOCKED = new Set(['0', '+', '=', '-', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
-const HINT = 'WASD walk · Mouse look · Shift run · E door · Esc frees the mouse, Esc again leaves';
+const HINT_DESKTOP = 'WASD walk · Mouse look · Shift run · E door · Esc frees the mouse, Esc again leaves';
+const HINT_MOBILE = 'Joystick to move · Drag right side to look · Tap door to open';
 const smooth = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
+/** Detect touch devices via media query */
+const isCoarse = (): boolean => matchMedia('(pointer: coarse)').matches;
 
 export class Room {
   state: 'idle' | 'flying' | 'inside' | 'leaving' = 'idle';
@@ -65,6 +70,13 @@ export class Room {
   private saved: { scene: Scene; camera: Camera; gScene: Scene | null; gCam: Camera | null } | null = null;
   private readonly reduce: boolean;
   private readonly lowQ: boolean;
+  /** Virtual joystick for mobile touch control, only instantiated on touch devices */
+  private joystick: VirtualJoystick | null = null;
+  /** Touch ID for look gesture (right side of screen) */
+  private lookTouchId: number | null = null;
+  private lookTouchLastX = 0;
+  private lookTouchLastY = 0;
+  private readonly isMobile: boolean;
   private readonly onKeyDown = (e: KeyboardEvent) => this.keyDown(e);
   private readonly onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };
   private readonly onBlur = () => { this.keys.clear(); this.dragging = false; };
@@ -90,6 +102,46 @@ export class Room {
     else if (this.state === 'inside') this.armed = true; // the browser spent the first Esc on releasing the mouse
   };
   private restoreOverflow: (() => void) | null = null;
+  /** Touch look: starts on right side of screen (where joystick is not) */
+  private readonly onTouchStart = (e: TouchEvent) => {
+    if (this.state !== 'inside' || !this.isMobile) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const touch = e.changedTouches[i];
+      // Right half of screen is for look control
+      if (touch.clientX > window.innerWidth / 2 && this.lookTouchId === null) {
+        this.lookTouchId = touch.identifier;
+        this.lookTouchLastX = touch.clientX;
+        this.lookTouchLastY = touch.clientY;
+        // Check for door tap
+        this.checkDoorTap(touch.clientX, touch.clientY);
+      }
+    }
+  };
+  private readonly onTouchMove = (e: TouchEvent) => {
+    if (this.state !== 'inside' || this.lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const touch = e.changedTouches[i];
+      if (touch.identifier === this.lookTouchId) {
+        const dx = touch.clientX - this.lookTouchLastX;
+        const dy = touch.clientY - this.lookTouchLastY;
+        this.lookTouchLastX = touch.clientX;
+        this.lookTouchLastY = touch.clientY;
+        this.look(dx * (TOUCH_LOOK_K / LOOK_K), dy * (TOUCH_LOOK_K / LOOK_K));
+        e.preventDefault();
+        return;
+      }
+    }
+  };
+  private readonly onTouchEnd = (e: TouchEvent) => {
+    if (this.lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const touch = e.changedTouches[i];
+      if (touch.identifier === this.lookTouchId) {
+        this.lookTouchId = null;
+        return;
+      }
+    }
+  };
 
   constructor(deps: InteriorDeps, ui: InteriorUi, lib: InteriorLib) {
     this.deps = deps;
@@ -97,6 +149,11 @@ export class Room {
     this.ui = ui;
     this.reduce = deps.reduce;
     this.lowQ = deps.lowQuality;
+    this.isMobile = isCoarse();
+    // Initialize joystick for touch devices
+    if (this.isMobile) {
+      this.joystick = new VirtualJoystick();
+    }
     this.iScene.add(this.hemi, this.sun, this.sun.target);
     this.ui.back.addEventListener('click', this.onBack);
   }
@@ -231,8 +288,12 @@ export class Room {
     this.swapPasses(true);
     this.lockScroll();
     this.ui.bar.hidden = false;
-    this.ui.hint.textContent = HINT;
+    this.ui.hint.textContent = this.isMobile ? HINT_MOBILE : HINT_DESKTOP;
     this.ui.hint.hidden = false;
+    // Show joystick on touch devices
+    if (this.isMobile && this.joystick) {
+      this.joystick.show();
+    }
     this.deps.canvas.focus({ preventScroll: true }); // not the Back button: Space there would click it
     this.armed = false;
     this.pose();
@@ -242,6 +303,10 @@ export class Room {
     this.swapPasses(false);
     this.removeInputListeners();
     this.unlockScroll();
+    // Hide joystick
+    if (this.joystick) {
+      this.joystick.hide();
+    }
     const cam = this.deps.camera;
     cam.position.copy(this.tower.p);
     cam.quaternion.copy(this.tower.q);
@@ -360,8 +425,14 @@ export class Room {
     }
 
     // walk: W/S forward and back, A/D strafe; Shift runs. Movement is in the plane the camera faces.
-    const fwd = (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0) - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0);
-    const side = (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0) - (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0);
+    // Keyboard input
+    let fwd = (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0) - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0);
+    let side = (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0) - (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0);
+    // Joystick input (combine with keyboard)
+    if (this.joystick) {
+      fwd += this.joystick.dz;
+      side += this.joystick.dx;
+    }
     if ((fwd || side) && this.col) {
       const sp = (this.keys.has('shift') ? RUN : WALK) * d;
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
@@ -439,6 +510,13 @@ export class Room {
     c.addEventListener('dblclick', this.onCanvasBlock, { capture: true });
     c.addEventListener('wheel', this.onCanvasBlock, { capture: true, passive: false });
     document.addEventListener('pointerlockchange', this.onLockChange);
+    // Mobile touch look handlers
+    if (this.isMobile) {
+      c.addEventListener('touchstart', this.onTouchStart, { passive: true });
+      c.addEventListener('touchmove', this.onTouchMove, { passive: false });
+      c.addEventListener('touchend', this.onTouchEnd, { passive: true });
+      c.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
+    }
   }
   private removeInputListeners() {
     const c = this.deps.canvas;
@@ -454,6 +532,14 @@ export class Room {
     c.removeEventListener('dblclick', this.onCanvasBlock, { capture: true });
     c.removeEventListener('wheel', this.onCanvasBlock, { capture: true });
     document.removeEventListener('pointerlockchange', this.onLockChange);
+    // Mobile touch look handlers
+    if (this.isMobile) {
+      c.removeEventListener('touchstart', this.onTouchStart);
+      c.removeEventListener('touchmove', this.onTouchMove);
+      c.removeEventListener('touchend', this.onTouchEnd);
+      c.removeEventListener('touchcancel', this.onTouchEnd);
+    }
+    this.lookTouchId = null;
     this.locked = false;
   }
   private lockScroll() {
@@ -511,7 +597,29 @@ export class Room {
   destroy() {
     if (this.state === 'inside' || this.state === 'leaving' || this.state === 'flying') { this.releaseLock(); this.removeInputListeners(); this.unlockScroll(); this.swapPasses(false); }
     this.ui.back.removeEventListener('click', this.onBack);
+    // Dispose joystick
+    if (this.joystick) {
+      this.joystick.dispose();
+      this.joystick = null;
+    }
     this.dispose();
     this.state = 'idle';
+  }
+
+  /** Check if a touch tap is near a door and toggle it (mobile door interaction) */
+  private checkDoorTap(_screenX: number, _screenY: number): void {
+    // Use camera direction to check if facing a door
+    const lookDir = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
+    // Check doors within tap range
+    let best: (typeof this.door)[number] | null = null;
+    let bd = 2.5; // slightly larger range for touch
+    for (const dr of this.door) {
+      const d = Math.hypot(dr.mid.x - this.x, dr.mid.z - this.z);
+      // Also check if we're roughly facing the door
+      const toDoor = { x: dr.mid.x - this.x, z: dr.mid.z - this.z };
+      const dot = lookDir.x * toDoor.x + lookDir.z * toDoor.z;
+      if (d < bd && dot > 0) { bd = d; best = dr; }
+    }
+    if (best) best.target = best.target === 0 ? Math.PI / 2 : 0;
   }
 }
