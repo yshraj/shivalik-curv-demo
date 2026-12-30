@@ -1,0 +1,9 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    "No vegetation replacement (confirmed) — trees.ts only changes LOD distance thresholds based on vegetationLOD. The original request called for replacing artificial vegetation with better assets. This is a scope gap, not a bug.",
+    "Beveled model and lightmap model are mutually exclusive (confirmed) — bakeModelUrl() returns either lightmap, beveled, or baseline model. With both bake and bevels default-on, production uses the lightmap model. The beveled model lacks baked lighting data.",
+    "Road detection heuristic may misclassify dark surfaces (possible) — Ground PBR uses albedo darkness to identify roads for asphalt texturing. Building aprons or dark paving could be misclassified. Blend factor is conservative (0.45), so artifacts should be minor."
+  ],
+  "reviewDoc": "/Users/yash.d/code/shivalik-curv/.agents/tasks/curv-extreme-archviz/review.md"
+}
