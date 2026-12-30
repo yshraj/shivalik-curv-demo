@@ -4,12 +4,13 @@
  */
 import {
   Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PlaneGeometry,
-  PMREMGenerator, Scene, Vector3, WebGLRenderTarget, type WebGLRenderer,
+  PMREMGenerator, Scene, Texture, Vector3, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { setBakeLight } from './bake';
 import { TOWER, type Quality } from './config';
 import type { Context } from './context';
 import { fx, glassVariant } from './fx';
+import { createHDRIManager, type HDRIManager } from './hdri';
 import { Sky } from './sky';
 import { buildSkyline } from './skyline';
 import { makeState, sampleTod, TM_GAIN } from './tod';
@@ -53,7 +54,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   baseGround.receiveShadow = true;
   scene.add(baseGround);
 
-  // image-based lighting from the live sky
+  // image-based lighting from the live sky (procedural fallback)
   const pmrem = new PMREMGenerator(renderer);
   const envScene = new Scene();
   envScene.add(sky.envMesh);
@@ -68,17 +69,53 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   envScene.add(envFloor);
   let envRT: WebGLRenderTarget | null = null;
 
+  // HDRI-based IBL for ArchViz-quality reflections (when ?fx=hdri is enabled)
+  const hdriManager: HDRIManager | null = fx('hdri') && !q.mobile ? createHDRIManager(renderer) : null;
+  let currentHdriEnv: Texture | null = null;
+  let lastHdriTod = -1;
+
   const st = makeState();
   const sunDir = new Vector3();
 
+  /** Rebuild environment from procedural sky (fallback or night) */
+  function rebuildProceduralEnv() {
+    const next = pmrem.fromScene(envScene, 0, 0.1, 100, { size: q.envSize });
+    scene.environment = next.texture;
+    envRT?.dispose();
+    envRT = next;
+  }
+
   return {
-    sky, skyline, sun, hemi, baseGround, pmrem, st, sunDir,
+    sky, skyline, sun, hemi, baseGround, pmrem, st, sunDir, hdriManager,
     get envRT() { return envRT; },
     rebuildEnv() {
-      const next = pmrem.fromScene(envScene, 0, 0.1, 100, { size: q.envSize });
-      scene.environment = next.texture;
-      envRT?.dispose();
-      envRT = next;
+      rebuildProceduralEnv();
+    },
+    /** Update HDRI environment for the current TOD. Call after apply() when TOD changes. */
+    updateHdriEnv(todIndex: number) {
+      if (!hdriManager) {
+        rebuildProceduralEnv();
+        return;
+      }
+
+      // Skip if same TOD and HDRI already loaded
+      const roundedTod = Math.floor(todIndex);
+      if (roundedTod === lastHdriTod && currentHdriEnv) return;
+
+      hdriManager.load(roundedTod, pmrem, (envMap) => {
+        if (envMap) {
+          // Apply HDRI environment with TOD-based intensity
+          scene.environment = envMap;
+          scene.environmentIntensity = st.envInt * hdriManager.getIntensity(roundedTod);
+          currentHdriEnv = envMap;
+          lastHdriTod = roundedTod;
+        } else {
+          // Fall back to procedural for night or on HDRI load failure
+          rebuildProceduralEnv();
+          currentHdriEnv = null;
+          lastHdriTod = roundedTod;
+        }
+      });
     },
     /** Apply time of day `t` (0 day .. 3 night). The environment map is rebuilt by the caller. */
     apply(t: number, tower: Tower | null, ctx: Context | null) {
@@ -93,7 +130,12 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
       (scene.fog as FogExp2).density = st.fogDensity;
       const gain = TM_GAIN[toneMap];
       renderer.toneMappingExposure = st.exposure * (gain.day + (gain.night - gain.day) * st.night);
-      scene.environmentIntensity = st.envInt;
+      // Apply HDRI intensity if using HDRI, otherwise use procedural envInt
+      if (hdriManager && currentHdriEnv) {
+        scene.environmentIntensity = st.envInt * hdriManager.getIntensity(Math.floor(t));
+      } else {
+        scene.environmentIntensity = st.envInt;
+      }
       sky.set(sunDir, st);
       envFloorMat.color.copy(st.hemiGround).lerp(st.fog, 0.35).multiplyScalar(glassVariant === 0 ? 1 : groundRadiance(st));
       tower?.setNight(st.glow, st.washInt, st.facadeWash);

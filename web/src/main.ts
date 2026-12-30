@@ -577,7 +577,8 @@ function tick(now: number) {
   }
   if (scrubPending >= 0 && now - lastScrubApply > 100) { applyTod(scrubPending); lastScrubApply = now; scrubPending = -1; }
   if (envDirty && (scrubbing ? now - lastEnv > 100 : (now - lastEnv > (q.mobile ? 260 : 130) || !todMoving))) {
-    light.rebuildEnv(); envDirty = false; lastEnv = now;
+    // Use HDRI-based IBL when available, fall back to procedural sky
+    light.updateHdriEnv(todCur); envDirty = false; lastEnv = now;
   }
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);

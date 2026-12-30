@@ -20,6 +20,8 @@ const DEFAULT_ON = [
   'spandrel',
   // Diagnostic: the white exoskeleton (members and ring beams); ?fx=-exo hides it
   'exo',
+  // ArchViz: HDRI-based image-based lighting for photorealistic reflections
+  'hdri',
 ] as const;
 // `bloom` is off: at night it made no visible change, and at golden hour it hazed the sky, which is not an emitter.
 // `exomat` is a test-only exoskeleton material (warmer, darker, rougher white); off until chosen.
