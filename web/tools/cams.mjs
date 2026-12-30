@@ -17,6 +17,9 @@ let VIEWS = {
   ground_trees: { p: [55, 2.2, 70], t: [18, 9, 8], fov: 60 },
   road_ground: { p: [-40, 1.7, 60], t: [-10, 0, 0], fov: 55 },
   neighbours: { p: [330, 90, 330], t: [10, 35, 0], fov: 48 },
+  low_angle: { p: [58, 3, 96], t: [0, 62, 0], fov: 50 },
+  metal_close: { p: [30, 76, 34], t: [0, 74, 0], fov: 30 },
+  plaza: { p: [62, 12, 52], t: [6, 4, 6], fov: 46 },
 };
 // --set=benchmark: use the shared fixed cameras (modeling/benchmark/cameras.json) so Cycles and three.js see the same views
 if (opt.set === 'benchmark') {

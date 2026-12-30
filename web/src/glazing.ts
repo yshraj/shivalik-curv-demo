@@ -92,11 +92,11 @@ export const GLAZING_ROOM = /* glsl */ `
         
         // Partition panels between workstations (glass or solid)
         float partUnit = floor((hp.x + cvBay * 4.35) / 2.9);
-        float partition = (1.0 - smoothstep(0.03, 0.06, abs(fract((hp.x + cvBay * 4.35) / 2.9) - 0.5) * 2.9)) * step(hp.y, 1.4) * step(0.4, h21(vec2(partUnit, cvFl)));
+        float cvPartn = (1.0 - smoothstep(0.03, 0.06, abs(fract((hp.x + cvBay * 4.35) / 2.9) - 0.5) * 2.9)) * step(hp.y, 1.4) * step(0.4, h21(vec2(partUnit, cvFl)));
         
         alb = mix(mix(vec3(0.55, 0.52, 0.47), vec3(0.32, 0.22, 0.14), door), vec3(0.07, 0.075, 0.09), desk * fineR);
         alb = mix(alb, vec3(0.35, 0.33, 0.30), shelf * fineR);
-        alb = mix(alb, vec3(0.45, 0.47, 0.52), partition * fineR * 0.4);
+        alb = mix(alb, vec3(0.45, 0.47, 0.52), cvPartn * fineR * 0.4);
         e = 0.11;
       } else {
         // Side walls with subtle variation

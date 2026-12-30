@@ -248,12 +248,13 @@ roughnessFactor = clamp(roughnessFactor + (cvVnF(vWPos.xz * 2.1 + vWPos.y * 0.9)
     vec3 nXZ = texture2D(uConcreteNormal, cUvXZ).xyz * 2.0 - 1.0;
     vec3 nXY = texture2D(uConcreteNormal, cUvXY).xyz * 2.0 - 1.0;
     vec3 nYZ = texture2D(uConcreteNormal, cUvYZ).xyz * 2.0 - 1.0;
-    vec3 cNorm = nXZ * blendW.y + nXY * blendW.z + nYZ * blendW.x;
+    // tangent-space slopes swizzled into each projection's world axes, then to view space
+    vec3 cNorm = vec3(nXZ.x, 0.0, nXZ.y) * blendW.y + vec3(nXY.x, nXY.y, 0.0) * blendW.z + vec3(0.0, nYZ.x, nYZ.y) * blendW.x;
     
     // Fade out at distance to prevent aliasing
     float fade = 1.0 - smoothstep(50.0, 150.0, length(vWPos - cameraPosition));
     // Apply normal perturbation - subtle
-    normal = normalize(normal + cNorm * 0.35 * fade);
+    normal = normalize(normal + mat3(viewMatrix) * cNorm * 0.6 * fade);
   }
 }` : ''}${fx('facade') ? `
 {
@@ -573,12 +574,12 @@ uniform float uMetalPBRReady;` : ''}`)
     vec3 nXZ = texture2D(uMetalNormal, mUvXZ).xyz * 2.0 - 1.0;
     vec3 nXY = texture2D(uMetalNormal, mUvXY).xyz * 2.0 - 1.0;
     vec3 nYZ = texture2D(uMetalNormal, mUvYZ).xyz * 2.0 - 1.0;
-    vec3 mNorm = nXZ * blendW.y + nXY * blendW.z + nYZ * blendW.x;
+    vec3 mNorm = vec3(nXZ.x, 0.0, nXZ.y) * blendW.y + vec3(nXY.x, nXY.y, 0.0) * blendW.z + vec3(0.0, nYZ.x, nYZ.y) * blendW.x;
     
     // Fade out at distance to prevent aliasing
     float fade = 1.0 - smoothstep(40.0, 100.0, length(vWPos - cameraPosition));
     // Apply normal perturbation - subtle for metallic surfaces
-    normal = normalize(normal + mNorm * 0.25 * fade);
+    normal = normalize(normal + mat3(viewMatrix) * mNorm * 0.25 * fade);
   }
 }` : ''}`);
     if (fx('band')) {
