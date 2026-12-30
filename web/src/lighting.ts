@@ -51,10 +51,10 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   scene.add(sun, sun.target);
   const hemi = new HemisphereLight(0xbcd6f0, 0x8b8777, 1);
   scene.add(hemi);
-  // Desktop only: warm landscape uplighting round the podium, so the forecourt and tower foot are not black
-  // after dark. Always in the scene (intensity 0 by day) to avoid a shader recompile at dusk.
+  // Warm landscape uplighting round the podium, so the forecourt and tower foot are not black
+  // after dark (one light on phones, three on desktop). Hidden while unlit so daylight pays nothing;
   const coarse = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
-  const forecourt = (coarse ? [] : [0.4, 2.5, 4.6]).map((a) => {
+  const forecourt = (coarse ? [0.8] : [0.4, 2.5, 4.6]).map((a) => {
     const l = new PointLight(0xffc98a, 0, 70, 1.6);
     l.position.set(Math.cos(a) * 34, 5, Math.sin(a) * 34);
     scene.add(l);
@@ -156,7 +156,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
       // golden: a low sun before night takes over
       tower?.setSun(renderer, sunDir, Math.min(1, Math.max(0, (30 - st.sunEl) / 22)) * (1 - st.night));
       ctx?.setNight(st.glow, st.lamp);
-      for (const l of forecourt) l.intensity = st.lamp * 220;
+      for (const l of forecourt) { l.intensity = st.lamp * 220; l.visible = st.lamp > 0.01; }
       skyline.update(st.fog, sunDir, st.night);
       skyline.uniforms.uFogDensity.value = st.fogDensity;
       setBakeLight(sunDir.y, st.night);

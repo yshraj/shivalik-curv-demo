@@ -441,8 +441,7 @@ def build_exoskeleton(M, mats, coll):
         outer = M.outline_at(t)
         d = crown if k == M.n_levels - 1 else depth
         v, f = ring_beam(outer, M.z[k], d, outset, thick, cham, spine)
-        ob = new_obj(f"CURV_Frame_Ring_{k:03d}", v, f, mats["frame"], coll)
-        objs.append(chamfer_edges(ob, pv(E, "edge_chamfer_m")))
+        objs.append(new_obj(f"CURV_Frame_Ring_{k:03d}", v, f, mats["frame"], coll))
     # Columns: one outline index carried from plate k to plate k+1, so the twist
     # leans every member - the fan that the massing diagram is named for.
     for k in range(M.n_levels - 1):
@@ -456,10 +455,9 @@ def build_exoskeleton(M, mats, coll):
             a = (o0[i][0] + nrm0[i][0] * off, o0[i][1] + nrm0[i][1] * off, M.z[k] - depth * 0.5)
             b = (o1[i][0] + nrm1[i][0] * off, o1[i][1] + nrm1[i][1] * off, M.z[k + 1] - depth * 0.5)
             up = (nrm0[i][0], nrm0[i][1], 0.0)  # section "up" = radial so member is deeper radially
-            parts.append(prism(a, b, up, sec_w, sec_h))
+            parts.append(chamfered_shaft(a, b, up, sec_w, sec_h, pv(E, "edge_chamfer_m")))
         v, f = merge(parts)
-        ob = new_obj(f"CURV_Frame_Members_{k:03d}", v, f, mats["frame"], coll)
-        objs.append(chamfer_edges(ob, pv(E, "edge_chamfer_m")))
+        objs.append(new_obj(f"CURV_Frame_Members_{k:03d}", v, f, mats["frame"], coll))
     return objs
 
 
@@ -502,6 +500,18 @@ def build_glass(M, mats, coll):
         v, f = wall_strip(o0, M.z[k], o1, M.z[k + 1] - M.slab_t, inset)
         objs.append(new_obj(f"CURV_Glass_{k:03d}", v, f, mats["glass"], coll, smooth=True))
     return objs
+
+
+def chamfered_shaft(A, B, up, w, h, c):
+    """Prism with its four long arrises chamfered and no end caps (the ends sit inside ring beams)."""
+    A, B = Vector(A), Vector(B)
+    d = (B - A).normalized()
+    r = d.cross(Vector(up)).normalized()
+    u = r.cross(d).normalized()
+    x, y = w / 2, h / 2
+    ring = ((-x + c, -y), (x - c, -y), (x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c))
+    pts = [P + r * sx + u * sy for P in (A, B) for sx, sy in ring]
+    return pts, [(i, 8 + i, 8 + (i + 1) % 8, (i + 1) % 8) for i in range(8)]
 
 
 def _on_ray(poly, ang):
@@ -572,7 +582,7 @@ def build_mullions(M, mats, coll):
                                 B + B.xy.to_3d().normalized() * depth * 0.3, (0, 0, 1), depth * 0.6, w)
                 base = len(verts)
                 verts += [Vector(p) for p in pv_]
-                faces += [tuple(i + base for i in f) for f in pf[2:]]  # drop the end caps, they butt together
+                faces += [tuple(i + base for i in f) for n, f in enumerate(pf) if n in (2, 4, 5)]  # no end caps (they butt) and no back face (on the glass)
         objs.append(new_obj(f"CURV_Frame_Mullions_{k:03d}", verts, faces, mats["mullion"], coll))
     return objs
 

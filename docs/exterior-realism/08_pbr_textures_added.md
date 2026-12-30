@@ -1,5 +1,11 @@
 # PBR Textures Added in Extreme Realism Overhaul
 
+## Provenance note
+
+The exact source asset id behind each shipped WebP set was not recorded when the files were added. Raw
+ambientCG (CC0) downloads are in `modeling/textures/src/ambientcg/`. There is no matching raw source for
+the metal set, so its "Poly Haven" attribution below is unconfirmed. Trace or replace it before release.
+
 ## Texture Sources and Licenses
 
 All textures used in this overhaul are **CC0 (Creative Commons Zero)** licensed, requiring no attribution. Sources verified per `02_asset_licences.md`.

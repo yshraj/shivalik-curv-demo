@@ -241,7 +241,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
   let ci = 0;
   const cluster = (x: number, y: number, z: number, r: number, ps: Pal = pal) => {
     const l: Lobe = { x, y, z, r, flat: cfg.flat * (0.9 + R() * 0.2) };
-    parts.push(lobeGeo(l, detail, seed * 3.1 + ci++ * 5.3, ps));
+    parts.push(lobeGeo(l, FX_SSS ? Math.max(0, detail - 1) : detail, seed * 3.1 + ci++ * 5.3, ps));
     cards.push(l);
   };
   const N = cfg.limbs + (R() < 0.5 ? 1 : 0);
@@ -271,7 +271,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
   parts.forEach((p) => p.dispose());
   geo.computeBoundingSphere();
   // `?fx=trees`: 8 cards per lobe at LOD0 and 4 at LOD1 (half on mobile); V5 used 2 and 1
-  const per = FX_SSS ? (lod === 0 ? (mobile ? 16 : 46) : (mobile ? 6 : 16)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
+  const per = FX_SSS ? (lod === 0 ? (mobile ? 12 : 22) : (mobile ? 5 : 9)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
   const fringe = lod === 2 ? null : fringeGeo(cards, per, seed, pal);
   // `?fx=leafsss`: exposure is set per crown (height and radius), so it reads as a canopy gradient, not per ball
   if (FX_SSS) { const rad = cfg.len * 1.1 + cfg.clusterR; crownExposure(geo, th, rad); if (fringe) crownExposure(fringe, th, rad); }

@@ -1,6 +1,9 @@
 import {
+  DataTexture,
   BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
 } from 'three';
+import { getTextureManager } from './textures';
+import { detectQuality } from './config';
 import {
   NODES, ROADS, convexHull, isSurfaced, offsetPolyline, polylineLength, polylineNormals, trimPolyline, walkRuns,
   type Road, type Vec2,
@@ -336,12 +339,17 @@ export function buildRoads(mobile: boolean): Roads {
   roadMat.onBeforeCompile = (sh) => {
     injectCloudShadow(sh);
     sh.uniforms.uWear = uWear;
+    // photographed aggregate (CC0, see textures/) over the procedural wear; flat grey until it arrives
+    const uTar = { value: new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1) };
+    uTar.value.needsUpdate = true;
+    sh.uniforms.uTar = uTar;
+    if (fx('pbr')) getTextureManager(detectQuality()).load('asphalt', 0.33).then((t) => { uTar.value = t.color as DataTexture; }, () => {});
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vRUv; varying vec3 vRW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRUv = uv; vRW = (modelMatrix * vec4(position,1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec2 vRUv; varying vec3 vRW; uniform float uWear;
+varying vec2 vRUv; varying vec3 vRW; uniform float uWear; uniform sampler2D uTar;
 float rh(vec2 p){ p = fract(p*vec2(127.31,311.77)); p += dot(p,p+19.19); return fract(p.x*p.y); }
 float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(rh(i),rh(i+vec2(1,0)),f.x), mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x), f.y); }${FX_WEAR ? WEAR_HEAD(mobile) : ''}`)
@@ -362,6 +370,8 @@ float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   }
   f -= 0.05 * track * uWear;
   diffuseColor.rgb *= f;
+  float tarMean = dot(textureLod(uTar, vec2(0.5), 12.0).rgb, vec3(0.333));
+  diffuseColor.rgb *= clamp(dot(texture2D(uTar, w * 0.33).rgb, vec3(0.333)) / max(tarMean, 0.02), 0.55, 1.6);
 }${FX_WEAR ? WEAR_COLOR(wearCracks) : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor - 0.12 * smoothstep(0.55, 0.62, rn(vRW.xz * 0.035)) + ${FX_WEAR ? 'wRough' : '0.0'}, 0.55, 1.0);`);

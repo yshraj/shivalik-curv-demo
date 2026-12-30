@@ -650,6 +650,13 @@ totalEmissiveRadiance += vec3(1.0, 0.68, 0.38) * cvBand * (1.0 - cvSlat) * uGlow
     if (src.name === 'CURV_Frame_White' && !fx('exo')) m.visible = false;
     // opaque glass is a solid surface now, so the tower casts a solid shadow
     m.castShadow = true;
+    // 70 mm mullions are below shadow-map and AO resolution: keep them out of both passes to stay inside the triangle budget
+    if ((m.material as Material).name === 'CURV_Mullion' || m.name.startsWith('CURV_Frame_Mullions')) {
+      m.castShadow = false;
+      m.onBeforeRender = (_r, _s, _c, geometry, material) =>
+        geometry.setDrawRange(0, (material as Material & { isMeshNormalMaterial?: boolean }).isMeshNormalMaterial ? 0 : Infinity);
+      m.onAfterRender = (_r, _s, _c, geometry) => geometry.setDrawRange(0, Infinity);
+    }
     m.receiveShadow = true;
   }
 
