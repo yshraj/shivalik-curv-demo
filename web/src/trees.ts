@@ -403,8 +403,8 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
   // Adjust LOD distances based on vegetationLOD tier (0=high, 1=medium, 2=low)
   // High quality: more LOD0/LOD1 at further distances
   // Phone tier (2): phone cameras sit far back, so an earlier transition shows bare-ball crowns
-  const LOD0_DIST = vegetationLOD === 0 ? 160 : vegetationLOD === 1 ? 100 : 130;
-  const LOD1_DIST = vegetationLOD === 0 ? 320 : vegetationLOD === 1 ? 220 : 300;
+  const LOD0_DIST = vegetationLOD === 0 ? 160 : vegetationLOD === 1 ? 100 : 60;
+  const LOD1_DIST = vegetationLOD === 0 ? 320 : vegetationLOD === 1 ? 220 : 250;
   const NEAR = LOD1_DIST;
 
   const blocked = (x: number, z: number, pad = 5) => {

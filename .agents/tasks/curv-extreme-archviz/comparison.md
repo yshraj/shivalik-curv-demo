@@ -46,3 +46,11 @@ shadow lines and better trees, not a different building.
   same joints.
 - `curv_beveled.glb` (`?fx=bevels`, off by default) still holds the older geometry.
 - The `mobile/` app and `public/models/` were not rebuilt with model v4.
+
+## Test results
+
+- Full Playwright suite (210 tests): 175 passed, 13 failed on the first run. The Mac slept during part of that run.
+- Rerun of the 13 failures: 10 passed. The 3 that still fail are the loader long-task budget (desktop, tablet, phone).
+- `main` fails the same 3 tests with similar timings (desktop: 7216 ms on `main`, 7355 ms here; limit 900 ms). Measured under Playwright's default renderer, not on a real GPU.
+- Phone tree detail distances were changed after the full run, to fit the triangle budget. Budget tests then passed on desktop, tablet and phone (phone: about 391,000 of 400,000 triangles). The rest of the suite was not rerun after this two-number change.
+- `npm run build` passes.
