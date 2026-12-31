@@ -742,6 +742,7 @@ const story = fx('story') && !embedded ? installStory({ rig, setTod, setTodScala
 if (embedded) {
   const ready = boot().then(settle);
   ready.catch(() => {});
+  let revealRun = 0;
   (window as unknown as { curvEmbed: CurvEmbed }).curvEmbed = {
     ready,
     progress: () => loader.actual,
@@ -750,7 +751,9 @@ if (embedded) {
     pause() { loopEnabled = false; renderer.setAnimationLoop(null); },
     resume() { if (!loopEnabled) start(); },
     async reveal(url, ms, onStart) {
+      const run = ++revealRun; // a newer call (exit, then enter again) takes over the pass
       const plate = await loadPlate(url);
+      if (run !== revealRun) return plate.dispose();
       const u = revealPass!.uniforms;
       u.tPlate.value = plate;
       u.uP.value = 0;
@@ -766,11 +769,11 @@ if (embedded) {
           u.uP.value = k * k * (3 - 2 * k);
           u.uAspect.value = camera.aspect;
           coverScale(plate, camera.aspect, u.uCover.value as Vector2);
-          if (k < 1) setTimeout(step, 16); else done();
+          if (k < 1 && run === revealRun) setTimeout(step, 16); else done();
         };
         step();
       });
-      revealPass!.enabled = false;
+      if (run === revealRun) revealPass!.enabled = false;
       plate.dispose();
     },
   };

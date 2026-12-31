@@ -57,6 +57,16 @@ export function carousel(root: HTMLElement, reduceMotion: boolean) {
   root.addEventListener('focusout', () => { held = false; });
   // A touch means the reader has taken over: stop advancing for good.
   let taken = false;
-  track.addEventListener('touchstart', () => { taken = true; }, { passive: true });
+  // An explicit control, for anyone who cannot hover or keep focus on the carousel.
+  const pause = button('pause', `Pause ${label} autoplay`, 'Pause', () => {
+    taken = !taken;
+    paint();
+  });
+  const paint = () => {
+    pause.textContent = taken ? 'Play' : 'Pause';
+    pause.setAttribute('aria-label', `${taken ? 'Start' : 'Pause'} ${label} autoplay`);
+  };
+  pager.append(pause);
+  track.addEventListener('touchstart', () => { taken = true; paint(); }, { passive: true });
   setInterval(() => { if (visible && !held && !taken && !document.hidden) step(1); }, 3000);
 }

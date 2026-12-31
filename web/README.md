@@ -1,6 +1,8 @@
-# CURV Web Viewer
+# CURV Website and Web Viewer
 
-Interactive Three.js visualization of the Shivalik CURV tower with time-of-day lighting.
+Two pages: the content website (`index.html`) and the interactive Three.js viewer (`walkthrough.html`), which
+the website embeds on request. See [docs/website/IMPLEMENTATION_LOG.md](../docs/website/IMPLEMENTATION_LOG.md).
+Website code is in `src/www/`; rendered film and images are in `public/media/`.
 
 ## Getting Started
 
@@ -48,8 +50,11 @@ npm run preview
 Visual regression tests using Playwright:
 
 ```bash
-# Run tests (uses single execution, not watch mode)
+# Run tests (uses single execution, not watch mode). Software rendering: slow but works anywhere.
 npm run test
+
+# macOS with a GPU: far faster
+PW_GPU=1 npm run test
 ```
 
 Test screenshots are saved to `shots/` and compared against baselines.

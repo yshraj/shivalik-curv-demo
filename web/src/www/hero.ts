@@ -133,7 +133,7 @@ export function hero(reduceMotion: boolean) {
         await dissolve(dust, [...copy.querySelectorAll('[data-dust]')]);
         if (mine !== attempt) return;
       }
-      await app.reveal(new URL(plate(), location.href).href, reduceMotion ? 1 : 2400, () => stage.classList.add('gone'));
+      await app.reveal(new URL(plate(), location.href).href, reduceMotion ? 1 : 2400, () => { if (mine === attempt) stage.classList.add('gone'); });
       if (mine !== attempt) return;
       to('live');
       showHint();

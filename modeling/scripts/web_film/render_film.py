@@ -491,7 +491,8 @@ def film(a):
     studio_floor()
     drawings(plates)
     before = set(bpy.context.scene.objects)
-    title_block()
+    if a.aspect == "wide":  # on a phone the hero copy sits where the lettering would be
+        title_block()
     # anamorphic lettering only reads from the final viewpoint, so it arrives with it
     for o in set(bpy.context.scene.objects) - before:
         show(o, 262)

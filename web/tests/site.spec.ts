@@ -126,3 +126,16 @@ test('card images keep their shape and the hero fits a short landscape screen', 
     expect(box.width / box.height).toBeCloseTo(ratio, 1);
   }
 });
+
+test('leaving in the middle of the paint reveal leaves the page whole, and entry still works', async ({ page }) => {
+  await held(page);
+  await page.locator('#enter').click();
+  await expect(page.locator('#hero')).toHaveAttribute('data-state', 'revealing', { timeout: 150_000 });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(4000); // longer than the dissolve and reveal would have taken
+  expect(await state(page)).toBe('held');
+  await expect(page.locator('#stage')).not.toHaveClass(/gone/);
+  await expect(page.locator('#enter')).toBeVisible();
+  await page.locator('#enter').click();
+  await live(page);
+});
