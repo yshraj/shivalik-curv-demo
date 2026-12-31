@@ -6,7 +6,7 @@ leaves the one below; nothing appears without a visible origin. Linework on the
 sheets is generated from the same parameters as the meshes.
 
     Blender -b -noaudio --factory-startup --python hero_drawing.py -- --out DIR
-        [--frames 90,120 | --range 72 144] [--width 1920] [--samples 96] [--preview]
+        [--frames 90,120 | --range 72 144] [--portrait] [--width 3840] [--samples 96] [--preview]
 
 Frames that already exist are skipped, so a long render can be resumed.
 """
@@ -27,7 +27,9 @@ import gen_geometry as G  # noqa: E402
 PARAMS = os.path.join(ROOT, "modeling", "params", "curv_params_v5.json")
 BLEND = os.path.join(ROOT, "modeling", "blend", "shivalik_curv_v5.blend")
 FPS = 24
+# Same ratios as PLATE_ASPECT in web/src/rig.ts.
 ASPECT = 3840 / 1636
+PORTRAIT_ASPECT = 1440 / 3512
 TABLE_Z = -1.0
 
 # Timeline in seconds: (start, end) of each growth front.
@@ -45,6 +47,8 @@ CAMERA = [
     (7.0, END[0], END[1], END[2], END[3], END[4], 0.0),
     (8.0, END[0], END[1], END[2], END[3], END[4], 0.0),
 ]
+# A narrow frame cannot hold the wide opening's offsets: these keys aim at a sheet's centre instead.
+PORTRAIT_TARGETS = {0: (-104, 14, 0), 1: (0, -5, 0)}
 
 
 def smooth(a, b, t):
@@ -271,6 +275,10 @@ def drawings(M, paper, ink, soft):
     sheet(118, 70, 92, 142, math.radians(-14), paper, ink, elevation("east"))
 
 
+def aspect_of(args):
+    return PORTRAIT_ASPECT if args.portrait else ASPECT
+
+
 def build(args):
     bpy.ops.wm.open_mainfile(filepath=BLEND, load_ui=False)
     for o in list(bpy.data.objects):
@@ -321,7 +329,7 @@ def build(args):
     scene.camera = co
 
     scene.render.resolution_x = args.width
-    scene.render.resolution_y = round(args.width / ASPECT / 2) * 2
+    scene.render.resolution_y = round(args.width / aspect_of(args) / 2) * 2
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "AgX"
@@ -371,15 +379,20 @@ def interp(keys, t, i):
             + (-2 * u**3 + 3 * u**2) * vs[j + 1] + (u**3 - u**2) * h * slope(j + 1))
 
 
-def pose(co, t):
+def pose(co, t, aspect):
     keys = [(k[0], k[1], k[2], k[3], k[4][0], k[4][1], k[4][2], k[5], k[6]) for k in CAMERA]
+    if aspect < 1:
+        for i, target in PORTRAIT_TARGETS.items():
+            keys[i] = keys[i][:4] + target + keys[i][7:]
     az, el, dist, tx, ty, tz, fov, ap = (interp(keys, t, i) for i in range(1, 9))
     a, e = math.radians(az), math.radians(el)
     target = Vector((tx, ty, tz))
     co.location = target + Vector((math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e))) * dist
     co.rotation_euler = (target - co.location).to_track_quat("-Z", "Y").to_euler()
     cam = co.data
-    cam.lens = 12 / math.tan(math.radians(fov) / 2)
+    # A narrow frame gets a taller field of view, as the live camera does in rig.ts.
+    widen = min(1.9, max(1.0, 0.62 / aspect))
+    cam.lens = 12 / (math.tan(math.radians(fov) / 2) * widen)
     cam.dof.use_dof = ap > 0.02
     if cam.dof.use_dof:
         cam.dof.focus_distance = (target - co.location).length
@@ -391,10 +404,12 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--frames")
     ap.add_argument("--range", type=int, nargs=2)
-    ap.add_argument("--width", type=int, default=1920)
+    ap.add_argument("--width", type=int)
+    ap.add_argument("--portrait", action="store_true")
     ap.add_argument("--samples", type=int, default=96)
     ap.add_argument("--preview", action="store_true")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    args.width = args.width or (1440 if args.portrait else 3840)
     scene, tower, co = build(args)
     if args.frames:
         frames = [int(f) for f in args.frames.split(",")]
@@ -408,7 +423,7 @@ def main():
             continue
         t = f / FPS
         tower.set(tower.last * smooth(*FRAME_GROWTH, t), tower.last * smooth(*GLASS_GROWTH, t))
-        pose(co, t)
+        pose(co, t, aspect_of(args))
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
 
