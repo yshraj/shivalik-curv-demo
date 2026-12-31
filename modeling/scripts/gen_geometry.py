@@ -120,6 +120,18 @@ class Model:
         Read off c012, whose left edge is unbroken curved glass, and the P16 plan,
         where the west curve has no perimeter columns. Empty unless v3 params ask for it.
         """
+        tips = self.P["exoskeleton"].get("glazed_tips_deg")
+        if tips:  # v5: outline indices strictly inside each glazed tip arc
+            cols = set(self.column_indices())
+            out = set()
+            for a, b in tips["value"]:
+                i, end = self._index_at(a), self._index_at(b)
+                i = (i + 1) % self.n_pts
+                while i != end:
+                    if i not in cols:
+                        out.add(i)
+                    i = (i + 1) % self.n_pts
+            return out
         f = self.P["exoskeleton"].get("spine_frac")
         if not f:
             return set()
@@ -127,8 +139,18 @@ class Model:
         wn = self.n_pts // 2
         return {i for i in range(wn) if a <= i / float(wn - 1) <= b}
 
+    def _index_at(self, deg):
+        """Outline index nearest the ellipse parameter angle `deg` (CCW from east)."""
+        pts = self.base_outline()
+        a = math.radians(deg)
+        w = self.wW if math.cos(a) < 0 else self.wE
+        p = Vector((w * math.cos(a), self.L / 2 * math.sin(a)))
+        return min(range(len(pts)), key=lambda i: (Vector(pts[i]) - p).length)
+
     def column_indices(self):
         P = self.P["exoskeleton"]
+        if "column_angles_deg" in P:
+            return sorted({self._index_at(a) for a in P["column_angles_deg"]["value"]})
         nw = pv(P, "columns_on_curve")
         ne = pv(P, "columns_on_chord")
         wn = self.n_pts // 2          # west block indices 0..wn-1 (incl both junctions)
@@ -329,6 +351,8 @@ def ring_beam(model_poly, z_top, depth, outset, thick=0.3, chamfer=0.0, skip=Non
     if skip:  # cap the two open ends of the arc
         ends = [i for i in range(m) if (i in skip) != ((i + 1) % m in skip)]
         for i in ends:
+            if i in skip:
+                i = (i + 1) % m
             faces.append((OT + i, OB + i, SO + i, IB + i))
             faces.append((OT + i, IB + i, IT + i))
     return verts, faces
