@@ -24,7 +24,7 @@ case ${1:-film} in
       jpg "$dir/f0300.png" "hue=s=0" 3 "$OUT/plate-$shape.jpg"
     done ;;
   walk)
-    x264 "$ROOT/walk" "null" 24 "$OUT/walk.mp4"
+    x264 "$ROOT/walk" "null" 26 "$OUT/walk.mp4"
     jpg "$ROOT/walk/f0100.png" "null" 4 "$OUT/walk-poster.jpg" ;;
   stills)
     for f in "$ROOT"/stills/*.png; do
