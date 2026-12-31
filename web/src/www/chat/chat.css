@@ -97,5 +97,5 @@
 
 @media (prefers-reduced-motion: reduce) { .chat *, .chat *::before, .chat *::after { animation: none !important; } }
 
-/* on a phone the invitation covers the building, so the orb stands alone */
-@media (max-width: 640px) { .chat-teaser { display: none; } }
+/* on phones and tablets the invitation covers the hero, so the orb stands alone */
+@media (max-width: 1024px) { .chat-teaser { display: none; } }

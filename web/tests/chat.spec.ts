@@ -143,7 +143,7 @@ test.describe('the invitation', () => {
   });
   const teaser = (page: Page) => page.locator('.chat-teaser');
 
-  test('is not shown on a phone, where it would cover the building', async ({ page, isMobile }) => {
+  test('is not shown on phones or tablets, where it would cover the hero', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'phone layout');
     await page.waitForTimeout(1500);
     await expect(teaser(page)).toBeHidden();
