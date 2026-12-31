@@ -458,12 +458,16 @@ def build_exoskeleton(M, mats, coll):
     crown = pv(M.P["roof"], "crown_depth_m") if "crown_depth_m" in M.P["roof"] else depth
     spine = M.spine_indices()
     cols = [i for i in M.column_indices() if i not in spine]
+    fins = set()
+    if "tip_fin_depth_m" in E:
+        for a, b in E["glazed_tips_deg"]["value"]:
+            fins |= {M._index_at(a), M._index_at(b)}
     objs = []
     # Ring beams on every plate edge, the top one deepened into a crown.
     for k in range(M.n_levels):
         t = M.t(k)
         outer = M.outline_at(t)
-        d = crown if k == M.n_levels - 1 else depth
+        d = crown if k == M.n_levels - 1 and "open_crown" not in M.P["roof"] else depth
         v, f = ring_beam(outer, M.z[k], d, outset, thick, cham, spine)
         objs.append(new_obj(f"CURV_Frame_Ring_{k:03d}", v, f, mats["frame"], coll))
     # Columns: one outline index carried from plate k to plate k+1, so the twist
@@ -479,9 +483,27 @@ def build_exoskeleton(M, mats, coll):
             a = (o0[i][0] + nrm0[i][0] * off, o0[i][1] + nrm0[i][1] * off, M.z[k] - depth * 0.5)
             b = (o1[i][0] + nrm1[i][0] * off, o1[i][1] + nrm1[i][1] * off, M.z[k + 1] - depth * 0.5)
             up = (nrm0[i][0], nrm0[i][1], 0.0)  # section "up" = radial so member is deeper radially
-            parts.append(chamfered_shaft(a, b, up, sec_w, sec_h, pv(E, "edge_chamfer_m")))
+            # chamfered_shaft takes (tangential width, radial depth)
+            deep = pv(E, "tip_fin_depth_m") if i in fins else sec_h
+            parts.append(chamfered_shaft(a, b, up, sec_w, deep, pv(E, "edge_chamfer_m")))
         v, f = merge(parts)
         objs.append(new_obj(f"CURV_Frame_Members_{k:03d}", v, f, mats["frame"], coll))
+    opening = M.P["roof"].get("open_crown")
+    if opening:  # one open storey of frame above the roof slab
+        top = M.n_levels - 1
+        zt = M.z[top] + opening["value"]["height_m"]
+        o1 = M.outline_at(M.t(top))
+        nrm, _ = band_data(o1, 0, 0)
+        v, f = ring_beam(o1, zt, crown, outset, thick, cham, spine)
+        objs.append(new_obj(f"CURV_Frame_Ring_{top + 1:03d}", v, f, mats["frame"], coll))
+        parts = []
+        for i in cols:
+            x, y = o1[i][0] + nrm[i][0] * (outset + m_out), o1[i][1] + nrm[i][1] * (outset + m_out)
+            parts.append(chamfered_shaft((x, y, M.z[top] - depth * 0.5), (x, y, zt - crown * 0.5),
+                                         (nrm[i][0], nrm[i][1], 0.0), sec_w,
+                                         pv(E, "tip_fin_depth_m") if i in fins else sec_h, pv(E, "edge_chamfer_m")))
+        v, f = merge(parts)
+        objs.append(new_obj(f"CURV_Frame_Members_{top:03d}", v, f, mats["frame"], coll))
     return objs
 
 
