@@ -2,6 +2,10 @@
 
 Scope: investigation only. No tracked file, no `modeling/exports`, `modeling/params`, `web/public`, `mobile/public` file, no git state change, no commit. All scratch output is under `/private/tmp/claude-502/s/054840307927/scratchpad/blender-investigation/` (abbreviated `S` below). Tooling run on Apple M4 Pro, 14 CPU threads, 24 GiB RAM, Metal GPU (20 cores), Blender 5.2.2 LTS.
 
+> Update 2026-12-31: the shipped model is now v4 (`shivalik_curv_v4_web.glb`, `curv_params.json`). Rebuild with
+> `build_scene.py --iter 5`, then `make_web_glb.mjs`, copy to `web/public/models/curv.glb`, `npm run bake`.
+> Hashes and counts below describe v3. `mobile/public/models/` was not updated to v4.
+
 ## 1. End-to-end pipeline (what actually produces what)
 
 ```

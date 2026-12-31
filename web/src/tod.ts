@@ -100,7 +100,7 @@ const SPECS: Spec[] = [
 // pink; a neutral warm grey and a cream lit side read as a natural golden sky. Other keyframes unchanged.
 if (fx('cumulus')) Object.assign(SPECS[1], { cloudShade: '#a59c9a', cloudLit: '#fff0dc' });
 // L1: a south-south-east day sun rakes the curved west face the hero stop looks at.
-if (fx('sun')) SPECS[0].sunAz = 204;
+if (fx('sun')) SPECS[0].sunAz = 170;
 // L3: a neutral warm-white wash keeps the frame reading white at blue hour and night.
 if (fx('frame')) {
   Object.assign(SPECS[2], { facadeWash: '#fff1e2', washInt: 0.55 });

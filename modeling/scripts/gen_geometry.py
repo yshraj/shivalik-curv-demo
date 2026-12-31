@@ -602,7 +602,7 @@ def build_roof_plant(M, mats, coll):
             ring = [(c[0] + 0.8 * math.cos(j * math.tau / 12), c[1] + 0.8 * math.sin(j * math.tau / 12)) for j in range(12)]
             cowls.append(slab_data(ring, [], z + 1.9, z + 2.25))
     v, f = merge(casing)
-    a = chamfer_edges(new_obj("CURV_Roof_Plant", v, f, mats["roof"], coll), 0.04)
+    a = chamfer_edges(new_obj("CURV_Roof_Plant", v, f, mats["roof"], coll), pv(M.P["exoskeleton"], "edge_chamfer_m"))
     v, f = merge(cowls)
     b = new_obj("CURV_Roof_PlantCowls", v, f, mats["frame_dark"], coll)
     return [a, b]

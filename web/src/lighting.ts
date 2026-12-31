@@ -3,7 +3,8 @@
  * the mobile 3D view both use this, so a lighting change reaches both.
  */
 import {
-  Color, DirectionalLight, FogExp2, HemisphereLight, PointLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PlaneGeometry,
+  AdditiveBlending, CanvasTexture,
+  Color, DirectionalLight, FogExp2, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PlaneGeometry,
   PMREMGenerator, Scene, Texture, Vector3, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { setBakeLight } from './bake';
@@ -51,15 +52,25 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   scene.add(sun, sun.target);
   const hemi = new HemisphereLight(0xbcd6f0, 0x8b8777, 1);
   scene.add(hemi);
-  // Warm landscape uplighting round the podium, so the forecourt and tower foot are not black
-  // after dark (one light on phones, three on desktop). Hidden while unlit so daylight pays nothing;
-  const coarse = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
-  const forecourt = (coarse ? [0.8] : [0.4, 2.5, 4.6]).map((a) => {
-    const l = new PointLight(0xffc98a, 0, 70, 1.6);
-    l.position.set(Math.cos(a) * 34, 5, Math.sin(a) * 34);
-    scene.add(l);
-    return l;
+  // Warm landscape uplighting round the podium, so the forecourt is not black after dark: a faint additive
+  // disc. No light objects: nothing recompiles at dusk, nothing shines back out of the glass, daylight pays nothing.
+  const glow = document.createElement('canvas');
+  glow.width = glow.height = 256;
+  const gc = glow.getContext('2d')!;
+  const grad = gc.createRadialGradient(128, 128, 20, 128, 128, 128);
+  grad.addColorStop(0, '#000'); grad.addColorStop(0.3, '#fff'); grad.addColorStop(0.62, '#555'); grad.addColorStop(1, '#000');
+  gc.fillStyle = grad; gc.fillRect(0, 0, 256, 256);
+  const poolMat = new MeshBasicMaterial({
+    map: new CanvasTexture(glow), transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    blending: AdditiveBlending,
+    polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8,
   });
+  const pool = new Mesh(new PlaneGeometry(120, 120), poolMat);
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.y = 0.08;
+  pool.renderOrder = 5; // after the faded ground layers, which are transparent too
+  pool.visible = false;
+  scene.add(pool);
 
   // lightweight ground that exists from the first frame; the detailed city replaces its look when it arrives
   const baseGround = new Mesh(new PlaneGeometry(14000, 14000), new MeshStandardMaterial({ color: new Color('#aaa291'), roughness: 1 }));
@@ -156,7 +167,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
       // golden: a low sun before night takes over
       tower?.setSun(renderer, sunDir, Math.min(1, Math.max(0, (30 - st.sunEl) / 22)) * (1 - st.night));
       ctx?.setNight(st.glow, st.lamp);
-      for (const l of forecourt) { l.intensity = st.lamp * 220; l.visible = st.lamp > 0.01; }
+      pool.visible = st.lamp > 0.01;
+      poolMat.color.set(0xffc98a).multiplyScalar(st.lamp * 0.11);
       skyline.update(st.fog, sunDir, st.night);
       skyline.uniforms.uFogDensity.value = st.fogDensity;
       setBakeLight(sunDir.y, st.night);

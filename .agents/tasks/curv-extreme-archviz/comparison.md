@@ -25,15 +25,24 @@ compile on that build, and some "after" images were loading screens. It has been
   low-confidence estimates in `curv_params.json`.
 - **Glass:** fixed a shader compile failure introduced earlier on this branch; interiors now show by day.
 - **Concrete:** subtler tonal variation, rain streaks, panel joints; fixed triplanar normals.
-- **Ground:** paving texture only on neutral forecourt surfaces; asphalt texture on the road meshes.
-- **Vegetation:** many small leaf cards in place of a few large blobs.
-- **Lighting:** lower day sun (32 degrees), less haze and exposure, warm podium uplights at night.
+- **Textures:** metal maps replaced with ambientCG Metal009 (CC0); provenance of all four sets is listed in
+  `docs/exterior-realism/08_pbr_textures_added.md`.
+- **Ground and entrance:** paving only on neutral forecourt surfaces, asphalt on roads, stone kerbs, raised
+  planters, ramp railing, lobby door frames, shrubs.
+- **Vegetation (desktop):** many small leaf cards in place of a few large blobs. Phones keep the earlier crowns.
+- **Lighting:** day sun moved to azimuth 170 and elevation 32 so the camera-facing facade is lit, less haze and
+  exposure, warm ground light around the podium at night.
+- **Camera:** longer lenses on scroll keys 1 to 3. The landing view is unchanged.
+
+The difference is clear at close and mid range. At full-tower distance it is moderate: warmer facade,
+shadow lines and better trees, not a different building.
 
 ## Limitations
 
 - Trees are still procedural. At close range the trunks and leaf cards look simple.
-- Cars, people and street furniture are unchanged low-detail models.
-- There is no kerb, planter or railing model beyond what `main` already had.
+- Cars and people are unchanged low-detail models.
 - Night ground away from the podium stays very dark.
+- At close range, a few pinhole dots show where stacked column segments meet. `main` shows faint lines at the
+  same joints.
 - `curv_beveled.glb` (`?fx=bevels`, off by default) still holds the older geometry.
-- Cameras, lens and the scroll path were not retuned.
+- The `mobile/` app and `public/models/` were not rebuilt with model v4.

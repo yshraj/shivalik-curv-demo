@@ -1,10 +1,16 @@
 # PBR Textures Added in Extreme Realism Overhaul
 
-## Provenance note
+## Provenance
 
-The exact source asset id behind each shipped WebP set was not recorded when the files were added. Raw
-ambientCG (CC0) downloads are in `modeling/textures/src/ambientcg/`. There is no matching raw source for
-the metal set, so its "Poly Haven" attribution below is unconfirmed. Trace or replace it before release.
+All shipped sets are ambientCG (https://ambientcg.com), CC0 1.0. Raw downloads sit in the git-ignored
+`modeling/textures/src/ambientcg/`. Where this table and the sections below disagree, the table is right.
+
+| Set | Asset id | How confirmed |
+|---|---|---|
+| concrete | Concrete025 | colour map matched against the raw download (PSNR 40.6 dB) |
+| paving | PavingStones136 | matched (43.5 dB) |
+| asphalt | Asphalt031 | matched (43.1 dB) |
+| metal | Metal009 | replaced on 2026-12-31; the earlier set had no traceable source |
 
 ## Texture Sources and Licenses
 
@@ -21,7 +27,7 @@ All textures used in this overhaul are **CC0 (Creative Commons Zero)** licensed,
 - **Mapping:** Triplanar (world-space) with 0.25 scale factor (4m tile)
 
 ### Metal Textures
-- **Source:** Poly Haven (CC0)
+- **Source:** AmbientCG Metal009 (CC0)
 - **Files:**
   - `web/public/textures/metal/color.webp` (121 KB)
   - `web/public/textures/metal/normal.webp` (192 KB)

@@ -25,13 +25,13 @@ export const KEYS: Key[] = [
   { p: [252, 18, 112], t: [0, 56, 0], fov: 32 },
   // Key 1: APPROACH - following the curved connector road SW of the tower
   // Low dolly beside the curved road, narrower FOV to compress the tower
-  { p: [138, 12, 98], t: [0, 48, 0], fov: 42 },
+  { p: [163, 12, 116], t: [0, 60, 0], fov: 36 },
   // Key 2: WORM'S EYE - at the entrance portal, dramatic low angle
   // Emphasizes the tower lean and exoskeleton from the drop-off plaza
-  { p: [48, 4, 72], t: [0, 42, 0], fov: 56 },
+  { p: [70, 3, 105], t: [0, 52, 0], fov: 42 },
   // Key 3: WEST SWEEP - reading the twist from the west side
   // Camera swings around to catch the facade rhythm and lean angle
-  { p: [-128, 22, 86], t: [0, 58, 0], fov: 44 },
+  { p: [-158, 20, 106], t: [0, 58, 0], fov: 36 },
   // Key 4: CROWN - elevated view of the top third, refuge band and setbacks
   // Camera cranes up to study the crown while maintaining context
   { p: [-148, 138, -92], t: [0, 94, 0], fov: 38 },

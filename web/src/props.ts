@@ -267,6 +267,50 @@ export function buildProps(mobile: boolean, obstacles: Obstacle[]): Props {
   group.add(blobMesh);
   disposables.push(blobGeo, blobMat);
 
+  // ---------- kerbs, planters, ramp railing, entrance doors ----------
+  // All unit boxes in two instanced draws. Sizes and positions are estimates for scale, not surveyed.
+  type Box = [x: number, y: number, z: number, sx: number, sy: number, sz: number];
+  const stone: Box[] = [], metal: Box[] = [], shrubs: [number, number, number][] = [];
+  const kerb = (x0: number, z0: number, x1: number, z1: number) =>
+    stone.push([(x0 + x1) / 2, 0.08, (z0 + z1) / 2, Math.abs(x1 - x0) + 0.3, 0.16, Math.abs(z1 - z0) + 0.3]);
+  // plot edge along the service road, open at the driveways; the drop-off loop and the ramp slot
+  for (const [a, b] of [[PLOT.northZ + 4, RAMP.z0 - 1], [RAMP.z1 + 3, DROPOFF.z0 - 3], [DROPOFF.z1 + 3, PLOT.southZ - 4]]) if (b > a) kerb(PLOT.eastX, a, PLOT.eastX, b);
+  kerb(DROPOFF.x0, DROPOFF.z0, DROPOFF.x0, DROPOFF.z1);
+  kerb(DROPOFF.x0, DROPOFF.z0, DROPOFF.x1, DROPOFF.z0);
+  kerb(DROPOFF.x0, DROPOFF.z1, DROPOFF.x1, DROPOFF.z1);
+  // raised planters either side of the entrance walk
+  for (const z of [-13, -7.5, 7.5, 13]) {
+    stone.push([20.5, 0.28, z, 1.5, 0.56, 4]);
+    for (let t = -1.5; t <= 1.5; t += 0.75) shrubs.push([20.5 + (R() - 0.5) * 0.3, 0.72, z + t]);
+  }
+  // railing round the basement ramp: posts and two rails
+  for (const x of [RAMP.x0 - 0.3, RAMP.x1 + 0.3]) {
+    const len = RAMP.z1 - RAMP.z0, mid = (RAMP.z0 + RAMP.z1) / 2;
+    for (const y of [0.6, 1.05]) metal.push([x, y, mid, 0.05, 0.05, len]);
+    for (let z = RAMP.z0; z <= RAMP.z1; z += 1.85) metal.push([x, 0.525, z, 0.06, 1.05, 0.06]);
+  }
+  // entrance doors on the lobby glass (its east face is at x = 15.4 in the model)
+  for (const z of [-3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6]) metal.push([15.55, 1.4, z, 0.14, 2.8, 0.09]);
+  metal.push([15.55, 2.85, 0, 0.2, 0.18, 7.4]);
+  for (const z of [-0.14, 0.14]) metal.push([15.65, 1.1, z, 0.04, 0.6, 0.04]);
+  const unit = new BoxGeometry(1, 1, 1);
+  const stoneMat = new MeshStandardMaterial({ color: '#b9b4aa', roughness: 0.85 });
+  const metalMat = new MeshStandardMaterial({ color: '#3d4046', roughness: 0.35, metalness: 0.8 });
+  for (const [list, mat] of [[stone, stoneMat], [metal, metalMat]] as const) {
+    const mesh = new InstancedMesh(unit, mat, list.length);
+    list.forEach(([x, y, z, sx, sy, sz], i) => { m4.compose(pos.set(x, y, z), qq.identity(), new Vector3(sx, sy, sz)); mesh.setMatrixAt(i, m4); });
+    mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = mat === stoneMat;
+    group.add(mesh);
+  }
+  const shrubMesh = new InstancedMesh(blobGeo, blobMat, shrubs.length);
+  shrubs.forEach(([x, y, z], i) => {
+    m4.compose(pos.set(x, y, z), qq.setFromAxisAngle(up, R() * 6), new Vector3(0.55, 0.38, 0.55));
+    shrubMesh.setMatrixAt(i, m4); shrubMesh.setColorAt(i, col.set(R() < 0.5 ? '#3f6a30' : '#557d3a'));
+  });
+  shrubMesh.instanceMatrix.needsUpdate = true; shrubMesh.frustumCulled = false; shrubMesh.receiveShadow = true;
+  group.add(shrubMesh);
+  disposables.push(unit, stoneMat, metalMat);
+
   return {
     group,
     parked: cars.map((c) => ({ x: c.x, z: c.z, ry: c.ry })),

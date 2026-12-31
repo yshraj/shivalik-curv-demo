@@ -79,14 +79,14 @@ const ss =(a: number, b: number, x: number) => { const t = Math.min(1, Math.max(
 const GREEN: Pal = { dark: LEAF_DARK, mid: LEAF_MID, hi: LEAF_HI };
 
 /** One foliage cluster: a sphere pushed in and out by two octaves of noise. */
-function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal) {
+function lobeGeo(l: Lobe, detail: number, seed: number, pal: Pal, dense = false) {
   const g = new IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
   const nor = new Float32Array(p.count * 3);
   const c = new Color();
   // `?fx=trees`: the core sits inside its leaf cards, so it is smaller and darker
-  const core = FX_SSS ? 0.34 : FX_TREES ? 0.7 : 1;
+  const core = FX_SSS ? (dense ? 0.34 : 0.5) : FX_TREES ? 0.7 : 1;
   const expo = FX_SSS ? new Float32Array(p.count) : null;
   for (let i = 0; i < p.count; i++) {
     const x0 = p.getX(i), y0 = p.getY(i), z0 = p.getZ(i);
@@ -241,7 +241,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
   let ci = 0;
   const cluster = (x: number, y: number, z: number, r: number, ps: Pal = pal) => {
     const l: Lobe = { x, y, z, r, flat: cfg.flat * (0.9 + R() * 0.2) };
-    parts.push(lobeGeo(l, FX_SSS ? Math.max(0, detail - 1) : detail, seed * 3.1 + ci++ * 5.3, ps));
+    parts.push(lobeGeo(l, FX_SSS && !mobile ? Math.max(0, detail - 1) : detail, seed * 3.1 + ci++ * 5.3, ps, !mobile));
     cards.push(l);
   };
   const N = cfg.limbs + (R() < 0.5 ? 1 : 0);
@@ -271,8 +271,8 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
   parts.forEach((p) => p.dispose());
   geo.computeBoundingSphere();
   // `?fx=trees`: 8 cards per lobe at LOD0 and 4 at LOD1 (half on mobile); V5 used 2 and 1
-  const per = FX_SSS ? (lod === 0 ? (mobile ? 12 : 22) : (mobile ? 5 : 9)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
-  const fringe = lod === 2 ? null : fringeGeo(cards, per, seed, pal);
+  const per = FX_SSS ? (lod === 0 ? (mobile ? 8 : 22) : (mobile ? 4 : 9)) : FX_TREES ? (lod === 0 ? (mobile ? 4 : 8) : (mobile ? 2 : 4)) : (lod === 0 ? 2 : 1);
+  const fringe = lod === 2 ? null : fringeGeo(cards, per, seed, pal, FX_SSS && !mobile);
   // `?fx=leafsss`: exposure is set per crown (height and radius), so it reads as a canopy gradient, not per ball
   if (FX_SSS) { const rad = cfg.len * 1.1 + cfg.clusterR; crownExposure(geo, th, rad); if (fringe) crownExposure(fringe, th, rad); }
   return { geo, fringe };
@@ -283,7 +283,7 @@ function genTree(kind: Kind, seed: number, lod: 0 | 1 | 2, mobile = false): { ge
  * clusters give a canopy its mass, but its outline is what the eye reads; these
  * cards sit on the outside of each cluster and break the outline into leaf shapes.
  */
-function leafMask(size = 256, sss = false) {
+function leafMask(size = 256, sss = false, dense = false) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const c = cv.getContext('2d')!;
@@ -291,14 +291,14 @@ function leafMask(size = 256, sss = false) {
   const R = rng(9182);
   const cx = size / 2, cy = size / 2;
   // a sprig of separate pointed leaves with sky between them, so the outline reads as foliage at eye level
-  for (let i = 0, n = FX_SSS ? 130 : FX_TREES ? 480 : 320; i < n; i++) {
+  for (let i = 0, n = dense ? 130 : FX_TREES ? 480 : 320; i < n; i++) {
     const a = R() * Math.PI * 2;
     const rad = Math.pow(R(), 0.62) * size * 0.46;
     const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad * 0.86;
     const rr = FX_TREES ? size * (0.018 + R() * 0.032) * (1 - rad / (size * 0.52) * 0.4) : size * (0.014 + R() * 0.03) * (1 - rad / (size * 0.52) * 0.4);
     c.fillStyle = '#fff';
     c.save(); c.translate(x, y); c.rotate(a + (R() - 0.5) * 1.4);
-    const ll = rr * (FX_SSS ? 2.6 : 2.1), lw = rr * (FX_SSS ? 0.95 : 0.8);
+    const ll = rr * (dense ? 2.6 : 2.1), lw = rr * (dense ? 0.95 : 0.8);
     c.beginPath(); c.moveTo(-ll, 0); c.quadraticCurveTo(0, -lw * 1.6, ll, 0); c.quadraticCurveTo(0, lw * 1.6, -ll, 0); c.fill();
     c.restore();
   }
@@ -312,7 +312,7 @@ function leafMask(size = 256, sss = false) {
 }
 
 /** Leaf cards on the outside of each foliage cluster, as one merged geometry. */
-function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGeometry | null {
+function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal, dense: boolean): BufferGeometry | null {
   const R = rng(Math.floor(seed * 7919) + 13);
   const parts: BufferGeometry[] = [];
   const c = new Color();
@@ -320,13 +320,13 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
     for (let k = 0; k < per; k++) {
       const a = R() * Math.PI * 2, b = Math.acos(1 - 1.6 * R());
       const nx = Math.sin(b) * Math.cos(a), ny = Math.cos(b), nz = Math.sin(b) * Math.sin(a);
-      const w = l.r * (FX_SSS ? 0.27 + 0.2 * R() : FX_TREES ? 0.55 + 0.35 * R() : 0.95 + R() * 0.5);
+      const w = l.r * (dense ? 0.27 + 0.2 * R() : FX_TREES ? 0.55 + 0.35 * R() : 0.95 + R() * 0.5);
       const g = new PlaneGeometry(w * 2, w * 1.7);
       g.rotateZ((R() - 0.5) * 1.6);
       g.rotateY(a + Math.PI / 2);
       g.rotateX((R() - 0.5) * 0.8);
       if (FX_SSS && R() < 0.33) g.rotateX(Math.PI * (0.3 + 0.2 * R()));
-      const out = FX_SSS ? 0.45 + 0.7 * Math.sqrt(R()) : 0.72;
+      const out = dense ? 0.45 + 0.7 * Math.sqrt(R()) : FX_SSS ? 0.88 : 0.72;
       g.translate(l.x + nx * l.r * out, l.y + ny * l.r * l.flat * out, l.z + nz * l.r * out);
       const n = g.attributes.position.count;
       const col = new Float32Array(n * 3);
@@ -343,7 +343,7 @@ function fringeGeo(lobes: Lobe[], per: number, seed: number, pal: Pal): BufferGe
         g.setAttribute('normal', new Float32BufferAttribute(bn, 3));
       }
       const t = Math.min(1, Math.max(0, 0.5 + 0.5 * ny));
-      c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45).multiplyScalar(FX_SSS ? 0.7 + 0.6 * R() : 1);
+      c.copy(pal.mid).lerp(pal.hi, t * 0.9).lerp(pal.dark, (1 - t) * 0.45).multiplyScalar(dense ? 0.7 + 0.6 * R() : 1);
       for (let q = 0; q < n; q++) { col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
       g.setAttribute('color', new Float32BufferAttribute(col, 3));
       parts.push(g.index ? g.toNonIndexed() : g);
@@ -402,9 +402,9 @@ export function buildTrees(radius: number, spacingScale: number, footprints: Obs
   const obstacles = footprints.concat(keepClear);
   // Adjust LOD distances based on vegetationLOD tier (0=high, 1=medium, 2=low)
   // High quality: more LOD0/LOD1 at further distances
-  // Low quality: earlier transition to lower LODs
-  const LOD0_DIST = vegetationLOD === 0 ? 160 : vegetationLOD === 1 ? 100 : 60;
-  const LOD1_DIST = vegetationLOD === 0 ? 320 : vegetationLOD === 1 ? 220 : 140;
+  // Phone tier (2): phone cameras sit far back, so an earlier transition shows bare-ball crowns
+  const LOD0_DIST = vegetationLOD === 0 ? 160 : vegetationLOD === 1 ? 100 : 130;
+  const LOD1_DIST = vegetationLOD === 0 ? 320 : vegetationLOD === 1 ? 220 : 300;
   const NEAR = LOD1_DIST;
 
   const blocked = (x: number, z: number, pad = 5) => {
@@ -655,9 +655,9 @@ float treeHash(vec2 p) {
   };
 
   // One shared alpha mask for every fringe card.
-  const leafTex = leafMask(256);
+  const leafTex = leafMask(256, false, FX_SSS && !mobile);
   // `?fx=leafsss`: a second mask for the cards (see leafMask); desktop also resolves cards with alpha-to-coverage
-  const leafTexSSS = FX_SSS ? leafMask(256, true) : null;
+  const leafTexSSS = FX_SSS ? leafMask(256, true, !mobile) : null;
   const fringeMat = () => {
     const m = swayMat();
     if (FX_TREES) {

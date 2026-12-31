@@ -10,7 +10,7 @@
     "aerial":       { "title": "6 Aerial context",               "p": [300, 280, 340], "t": [0, 20, 0],  "fov": 42 }
   },
   "time_of_day": {
-    "day":    { "sun_az": 204, "sun_el": 32 },
+    "day":    { "sun_az": 170, "sun_el": 32 },
     "golden": { "sun_az": 276, "sun_el": 6.5 },
     "dusk":   { "sun_az": 291, "sun_el": 1.2 }
   }

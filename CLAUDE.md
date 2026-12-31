@@ -12,7 +12,7 @@ cd web && npm run dev          # Start dev server
 cd web && npm run build        # Production build
 
 # GLB validation
-npm run glb:validate modeling/exports/shivalik_curv_v3_web.glb
+npm run glb:validate modeling/exports/shivalik_curv_v4_web.glb
 
 # Blender environment check
 npm run env:check
@@ -48,7 +48,7 @@ shivalik-curv/
 - **Never hard-code dimensions** - always read from `curv_params.json`
 - Every value has a confidence tag (`high`, `med`, `low`, `unknown`)
 - Disputed values noted; don't promote estimates to facts
-- `curv_params.json` holds the v3 values (matches the shipped GLB); `curv_params_v3.json` is its snapshot
+- `curv_params.json` holds the v4 values (matches the shipped GLB); `curv_params_v4.json` is its snapshot, `curv_params_v3.json` the earlier one
 
 ### Key Verified Facts
 | Property | Value | Status |
