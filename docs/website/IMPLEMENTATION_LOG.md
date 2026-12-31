@@ -195,3 +195,27 @@ window closed. A request still in flight completes in the background.
 - Phone keyboard behaviour and real devices are unverified (browser emulation only).
 - The page says the project is inside GIFT SEZ with tax advantages, while the fact sheet places it in the
   DTA. This needs the client's answer.
+
+## 2027-01-01: demo sprint
+
+Changed:
+- Guided tour: Start tour now drives five viewpoints (stops 1 to 5) by hand with previous and next, a
+  finish state and End tour. The old button started the looping presenter, which held the current view
+  for about eight seconds, paused on any touch and was hidden on phones. `?present=1` and `P` still run
+  the presenter.
+- One bottom bar (title, dots, previous, next, light, tour). Confidence badges, staged hints, the help
+  button and "Continue to the site" are removed. Exit is a × button. The legal and map lines share one row.
+- Blink: quality changes are applied before a frame is drawn, not after; the first frame waits for the
+  lightmap atlas; a change of light dissolves from a still of the old light.
+- Loading view: 32 floor plates lit by real start-up progress (`src/www/plates.ts`).
+- The chat invitation is hidden at 1024 px wide and below.
+
+Tested (macOS, Apple M4 Pro): full Playwright suite on the GPU, 276 passed and 45 skipped, before the
+last three small fixes (site and story specs rerun after them). Tour journeys at 1440×900, 820, 390 and
+360 px, and at 390 px in Playwright WebKit. A recorded-frame check found no one-frame flashes, including
+with the resolution forced down from 2.0 to 1.4. Not tested on a real iPhone.
+
+Open:
+- Nothing is pushed or deployed.
+- The chat backend does not list `https://web-1x6y-gamma.vercel.app` in `ALLOWED_ORIGINS`
+  (`shivalik-chatbot/backend/src/main.py`), so chat fails on that address.

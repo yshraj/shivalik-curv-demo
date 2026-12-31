@@ -149,7 +149,12 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
     to('loading');
     $('cancel').focus({ preventScroll: true });
     try {
-      if (!app) app = await boot();
+      if (!app) {
+        // start-up stalls the page for a moment: let the loading view finish fading in first
+        await new Promise((r) => setTimeout(r, reduceMotion ? 0 : 520));
+        if (mine !== attempt) return;
+        app = await boot();
+      }
       else {
         if (leaveTimer) settle(); // came back before the last visit was tidied away
         await leaving;

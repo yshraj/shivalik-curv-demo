@@ -142,6 +142,10 @@ test('Start tour moves the camera through five viewpoints, finishes, and can be 
   await next.click(); // finish
   await at(0);
   await expect(title).toHaveText('Tour complete');
+  // moving on by hand retires the message
+  await app.locator('body').evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 5));
+  await at(1);
+  await expect(title).toHaveText('Ground plus 31 floors');
   await tour.click(); // replay
   await at(1);
   await tour.click(); // end

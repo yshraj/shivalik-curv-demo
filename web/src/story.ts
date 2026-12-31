@@ -315,6 +315,7 @@ export function installStory(deps: StoryDeps): Story {
   function refresh(q: number) {
     const target = heading();
     if (tour !== null && !tween && target > 0 && Math.abs(q - stopProgress(target)) <= NEAR) tour = target; // scrolled by hand
+    if (done && !tween && target !== 0) done = false; // moved on by hand
     paintBar(tour ?? target);
     // captions belong to where the camera is, not to where the page has been sent
     q = clamp01(deps.rig.prog);
@@ -381,8 +382,13 @@ export function installStory(deps: StoryDeps): Story {
     if (tween && now() - tween.t0 > 350 && !(e.target as HTMLElement).closest?.('#ui')) tween = null;
     pause();
   };
+  let touchX = 0, touchY = 0;
   window.addEventListener('wheel', takeOver, passive);
-  window.addEventListener('touchstart', takeOver, passive);
+  window.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; pause(); }, passive);
+  window.addEventListener('touchmove', (e) => {
+    const dy = Math.abs(e.touches[0].clientY - touchY);
+    if (dy > 12 && dy > Math.abs(e.touches[0].clientX - touchX)) takeOver(e);
+  }, passive);
   window.addEventListener('pointerdown', pause, passive);
   window.addEventListener('keydown', (e) => {
     if (hidden) return;

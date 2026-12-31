@@ -59,7 +59,7 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
 .skip { position: absolute; z-index: 6; right: 16px; top: max(16px, env(safe-area-inset-top)); min-height: 44px; padding: 0 18px; border-radius: 9999px; background: rgba(10,10,10,.62); font-size: 13px; }
 .problem { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 28px; border-radius: 16px; background: rgba(10,10,10,.78); font-size: 14px; text-align: center; width: min(320px, calc(100% - 48px)); }
 /* Full-stage loading view. It waits a beat before appearing, so an instant return never flashes it. */
-.loading { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: radial-gradient(ellipse 70% 60% at 50% 40%, #15171c 0%, #08090b 75%); transition: opacity .5s .2s, visibility 0s; }
+.loading { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: radial-gradient(ellipse 70% 60% at 50% 40%, #15171c 0%, #08090b 75%); transition: opacity .3s .2s, visibility 0s; }
 .loading[hidden] { display: flex !important; opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
 .loading .plates { width: auto; height: min(42svh, 320px); overflow: visible; fill: none; stroke: #fff; }
 .loading .plates path { vector-effect: non-scaling-stroke; stroke-width: 1; opacity: .13; transition: opacity .5s ease-out; }
