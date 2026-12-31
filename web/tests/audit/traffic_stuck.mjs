@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await (await browser.newContext(process.env.MOBILE ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' } : { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })).newPage();
-await page.goto(`http://127.0.0.1:4174/?capture=1&debug=1`);
+await page.goto(`http://127.0.0.1:4174/walkthrough.html?capture=1&debug=1`);
 await page.waitForFunction(() => window.__curv?.contextReady, null, { timeout: 300000 });
 await page.evaluate((t) => window.__curvDebug.stepTraffic(t), +(process.env.T ?? 150));
 const a = await page.evaluate(() => window.__curvDebug.cars());

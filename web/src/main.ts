@@ -1,4 +1,5 @@
 import '@fontsource-variable/inter';
+import { embedded, createRevealPass, loadPlate, coverScale, type CurvEmbed } from './embed';
 import './style.css';
 import {
   ACESFilmicToneMapping, AgXToneMapping, NeutralToneMapping, HalfFloatType, 
@@ -41,6 +42,7 @@ await new Promise<void>((r) => {
   requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0));
 });
 mark('loader-painted');
+if (embedded) document.documentElement.classList.add('embed');
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('gl');
 const failEl = $('fail'), failMsg = $('failMsg');
@@ -115,6 +117,7 @@ if (fx('fog')) {
 const scene = new Scene();
 const camera = new PerspectiveCamera(32, 1, 1.5, 7000);
 const rig = new CameraRig(camera, q.mobile);
+rig.plateFit = embedded;
 
 const light = createLighting(renderer, scene, q, tmName);
 const { sky, baseGround, pmrem, st, sunDir } = light;
@@ -217,6 +220,8 @@ if (fx('grade')) {
 // Mobile renders without MSAA (q.msaa === 0) and v4 had no other anti-aliasing, so mullions and
 // bay edges shimmered. SMAA runs after OutputPass because it expects tone-mapped sRGB input.
 if (q.msaa === 0) composer.addPass(new SMAAPass());
+const revealPass = embedded ? createRevealPass() : null;
+if (revealPass) composer.addPass(revealPass);
 
 mark('post-ready');
 let tower: Tower | null = null;
@@ -225,7 +230,8 @@ const shaftSunP = new Vector3();
 const themeNight = () => document.documentElement.dataset.theme === 'night';
 let envDirty = true, lastEnv = 0;
 // Floor walkthrough: pick a floor, walk an office. Its chunk is requested on the first Enter only.
-const interior = installInterior({
+// the website hero shows the exterior only; floor picking and the office walkthrough stay on the standalone page
+const interior = embedded ? { update: () => false, dispose() {} } : installInterior({
   renderer, scene, camera, composer, renderPass, gtao, canvas,
   getTower: () => tower?.group ?? null,
   tod: st, lowQuality: q.mobile, reduce,
@@ -335,7 +341,8 @@ const up = (e: PointerEvent) => {
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', (e) => {
-  if (!(e.ctrlKey || e.metaKey)) return; // plain wheel scrolls the story
+  // plain wheel scrolls the standalone story; embedded there is no story, so it zooms
+  if (!embedded && !(e.ctrlKey || e.metaKey)) return;
   e.preventDefault();
   rig.zoomBy(Math.exp(e.deltaY * 0.0025));
 }, { passive: false });
@@ -584,7 +591,7 @@ function tick(now: number) {
   }
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-  const sp = Math.min(1, Math.max(0, scrollY / maxScroll));
+  const sp = embedded ? 0 : Math.min(1, Math.max(0, scrollY / maxScroll));
   const owned = interior.update(dt); // true while the walkthrough is flying, inside, or leaving
   if (owned !== storyHidden) { storyHidden = owned; story?.setHidden(owned); }
   if (owned) { /* the walkthrough owns the camera */ } else if (freeCam) {
@@ -731,6 +738,52 @@ canvas.addEventListener('webglcontextrestored', () => location.reload());
 
 placePill(todTo);
 // Story layer (captions, rail, ?stop=, ?present=1, scrubber). Hidden while the user is inside an office.
-const story = fx('story') ? installStory({ rig, setTod, setTodScalar, getTod: () => todCur, reduced: reduce }) : null;
-mark('boot-start');
-void boot();
+const story = fx('story') && !embedded ? installStory({ rig, setTod, setTodScalar, getTod: () => todCur, reduced: reduce }) : null;
+if (embedded) {
+  const ready = boot().then(settle);
+  ready.catch(() => {});
+  (window as unknown as { curvEmbed: CurvEmbed }).curvEmbed = {
+    ready,
+    progress: () => loader.actual,
+    zoom: (f) => { rig.zoomBy(f); rig.release(); },
+    reset: () => rig.resetOffsets(),
+    pause() { loopEnabled = false; renderer.setAnimationLoop(null); },
+    resume() { if (!loopEnabled) start(); },
+    async reveal(url, ms, onStart) {
+      const plate = await loadPlate(url);
+      const u = revealPass!.uniforms;
+      u.tPlate.value = plate;
+      u.uP.value = 0;
+      revealPass!.enabled = true;
+      rig.resetOffsets(); rig.snap();
+      if (!loopEnabled) start();
+      await nextFrame(); await nextFrame();
+      onStart();
+      const t0 = performance.now();
+      await new Promise<void>((done) => {
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+          u.uP.value = k * k * (3 - 2 * k);
+          u.uAspect.value = camera.aspect;
+          coverScale(plate, camera.aspect, u.uCover.value as Vector2);
+          if (k < 1) setTimeout(step, 16); else done();
+        };
+        step();
+      });
+      revealPass!.enabled = false;
+      plate.dispose();
+    },
+  };
+} else {
+  mark('boot-start');
+  void boot();
+}
+
+/** Wait until nothing is still popping in: environment map, city reflection (desktop only) and textures. */
+async function settle(): Promise<void> {
+  if (diag.failed) throw new Error(diag.failed);
+  const until = performance.now() + 6000;
+  const pending = () => !light.hdriReady() || (!!probe && !!ctx && cityMix < 1) || performance.now() < until - 5200;
+  while (pending() && performance.now() < until) await new Promise((r) => setTimeout(r, 100));
+  await nextFrame(); await nextFrame();
+}

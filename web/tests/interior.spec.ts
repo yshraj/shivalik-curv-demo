@@ -22,7 +22,7 @@ async function boot(page: Page) {
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('request', (r) => { if (/interior-.*\.js/.test(r.url())) interiorReqs.push(r.url()); });
-  await page.goto('/?debug=1');
+  await page.goto('/walkthrough.html?debug=1');
   await page.waitForFunction(() => (window as unknown as { __curv?: { phase: string } }).__curv?.phase === 'ready', null, { timeout: 120_000 });
   await page.waitForTimeout(400);
   return { errors, interiorReqs };

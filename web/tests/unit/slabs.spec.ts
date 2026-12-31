@@ -14,7 +14,7 @@ const BAND = P.feature_band.approx_floor.value as number;
 const BASE = P.atrium.base_level.value as number;
 
 test('level rules in the page match curv_params.json', async ({ page }) => {
-  await page.goto('/?debug=1');
+  await page.goto('/walkthrough.html?debug=1');
   await page.waitForFunction(() => !!(window as unknown as { __curvInterior?: unknown }).__curvInterior, null, { timeout: 90000 });
   const r = await page.evaluate(() => (window as unknown as { __curvInterior: { rules(): unknown } }).__curvInterior.rules()) as {
     slab: number[]; enterable: number[]; clear: number; floorToFloor: number; outlineLen: number[];
@@ -32,7 +32,7 @@ test('level rules in the page match curv_params.json', async ({ page }) => {
 });
 
 test('every enterable floor has a valid, clear spawn and a plan with desks and a room', async ({ page }) => {
-  await page.goto('/?debug=1');
+  await page.goto('/walkthrough.html?debug=1');
   await page.waitForFunction(() => !!(window as unknown as { __curvInterior?: unknown }).__curvInterior, null, { timeout: 90000 });
   for (const level of [1, 2, 4, 5, 14, 16, 28, 31]) {
     const c = await page.evaluate((l) => (window as unknown as { __curvInterior: { planCheck(l: number): Promise<{ spawnFree: boolean; desks: number; rooms: number }> } }).__curvInterior.planCheck(l), level);

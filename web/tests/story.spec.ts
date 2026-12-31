@@ -19,7 +19,7 @@ type Win = {
 const TOWER = { cx: 0, cz: 0, height: 121.5, radius: 40 }; // config.ts TOWER (glTF metres)
 
 async function open(page: Page, query = '') {
-  await page.goto(`/${query}`, { waitUntil: 'commit' });
+  await page.goto(`/walkthrough.html${query}`, { waitUntil: 'commit' });
   await page.waitForFunction(() => document.getElementById('veil')?.classList.contains('gone') === true, null, { timeout: 170_000 });
   await page.waitForFunction(() => document.body.classList.contains('revealed'));
 }

@@ -4,7 +4,9 @@ import { defineConfig, devices } from '@playwright/test';
 // CHROME_BIN may point at a cached Chromium/headless shell when the pinned browser is not installed.
 const launchOptions = {
   executablePath: process.env.CHROME_BIN || undefined,
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: process.env.PW_GPU
+    ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] // macOS with a real GPU: far faster
+    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 };
 
 export default defineConfig({
@@ -18,7 +20,7 @@ export default defineConfig({
   use: { baseURL: 'http://127.0.0.1:4173', launchOptions, trace: 'off' },
   webServer: {
     command: 'npm run build && npm run preview',
-    url: 'http://127.0.0.1:4173',
+    url: 'http://127.0.0.1:4173/walkthrough.html',
     reuseExistingServer: true,
     timeout: 180_000,
   },

@@ -123,3 +123,9 @@ body.revealed #gl { transform: none; }
   #gl { transform: none; transition: none; }
   #pill, #hint { transition-duration: .01s; }
 }
+
+/* Embedded in the website hero: the page around the frame owns every visible control and notice. */
+html.embed #veil, html.embed #mark, html.embed #credit, html.embed #disclaimer, html.embed #ui,
+html.embed #hint, html.embed #scroll, html.embed #fail { display: none !important; }
+html.embed, html.embed body { overflow: hidden; height: 100%; }
+html.embed #gl { transform: none; transition: none; height: 100%; touch-action: none; }

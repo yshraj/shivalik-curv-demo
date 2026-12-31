@@ -29,7 +29,7 @@ const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' && !/GL Driver Message|GPU stall/.test(m.text())) errors.push(m.text()); if (m.type() === 'warning') errors.push('warn: ' + m.text()); });
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message + '\n' + e.stack));
 const tod = process.env.TOD ?? '0';
-await page.goto(`http://127.0.0.1:${port}/?tod=${tod}&capture=1&debug=1`);
+await page.goto(`http://127.0.0.1:${port}/walkthrough.html?tod=${tod}&capture=1&debug=1`);
 await page.waitForFunction(() => window.__curv && (window.__curv.contextReady || window.__curv.failed) && document.getElementById('veil')?.classList.contains('gone'), null, { timeout: 300000 });
 const frames = (n) => page.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
 await frames(20);

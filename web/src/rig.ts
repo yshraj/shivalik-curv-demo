@@ -2,6 +2,9 @@ import { CatmullRomCurve3, MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { TOWER } from './config';
 import type { Obstacle } from './buildings';
 
+/** Pixel aspect of the two film masters rendered by modeling/scripts/web_film/render_film.py. */
+export const PLATE_ASPECT = { wide: 1920 / 818, portrait: 720 / 1756 };
+
 export interface Key { p: [number, number, number]; t: [number, number, number]; fov: number }
 
 /**
@@ -57,6 +60,8 @@ export class CameraRig {
   private base = new Vector3();
   private tgt = new Vector3();
   touchMode: boolean;
+  /** Embedded in the website: frame exactly like the pre-rendered film so the colour reveal lines up. */
+  plateFit = false;
 
   constructor(camera: PerspectiveCamera, touch: boolean) {
     this.camera = camera;
@@ -102,7 +107,12 @@ export class CameraRig {
     const baseFov = KEYS[i].fov + (KEYS[i + 1].fov - KEYS[i].fov) * ss;
     // Portrait screens: keep the horizontal field roughly constant by widening the vertical one,
     // otherwise the tower (about 80 m across) overflows the frame on a phone.
-    const widen = MathUtils.clamp(0.62 / this.camera.aspect, 1, 1.9);
+    let widen = MathUtils.clamp(0.62 / this.camera.aspect, 1, 1.9);
+    if (this.plateFit) {
+      // The film is shown object-fit: cover. Match its vertical field after that crop, on any screen shape.
+      const plate = this.camera.aspect < 0.62 ? PLATE_ASPECT.portrait : PLATE_ASPECT.wide;
+      widen = MathUtils.clamp(0.62 / plate, 1, 1.9) * Math.min(1, plate / this.camera.aspect);
+    }
     this.camera.fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(baseFov) / 2) * widen));
 
     // spherical offset around the path target

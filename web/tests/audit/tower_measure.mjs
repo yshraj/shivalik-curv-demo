@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 const port = process.argv[2] ?? '4174';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await (await browser.newContext({ viewport: { width: 800, height: 600 }, reducedMotion: 'reduce' })).newPage();
-await page.goto(`http://127.0.0.1:${port}/?capture=1&debug=1`);
+await page.goto(`http://127.0.0.1:${port}/walkthrough.html?capture=1&debug=1`);
 await page.waitForFunction(() => window.__curv?.ready, null, { timeout: 300000 });
 const out = await page.evaluate(() => {
   const { scene } = window.__curvDebug;

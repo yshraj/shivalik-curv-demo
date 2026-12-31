@@ -21,7 +21,7 @@ type Win = { __curvDebug: Dbg; __curv?: { contextReady: boolean; failed: string;
 test.use({ reducedMotion: 'reduce' });
 
 async function boot(page: Page) {
-  await page.goto('/?capture=1&debug=1');
+  await page.goto('/walkthrough.html?capture=1&debug=1');
   await page.waitForFunction(() => {
     const d = (window as unknown as Win).__curv;
     return !!d && (d.contextReady || !!d.failed);
@@ -74,7 +74,7 @@ test.describe('spatial integrity', () => {
   });
 
   test('seeded people stand off carriageways and outside buildings', async ({ page }) => {
-    await page.goto('/?debug=1&capture=1');
+    await page.goto('/walkthrough.html?debug=1&capture=1');
     await page.waitForFunction(() => (window as unknown as { __curv?: { phase: string } }).__curv?.phase === 'ready', null, { timeout: 120_000 });
     const r = (await validate(page)) as unknown as { people: { count: number; violations: number } | null };
     expect(r.people?.count, 'figures placed').toBeGreaterThan(0);

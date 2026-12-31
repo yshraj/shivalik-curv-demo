@@ -5,7 +5,7 @@ const port = process.argv[2] ?? '4174', minutes = +(process.argv[3] ?? 10), mobi
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' } : { viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
 const page = await ctx.newPage();
-await page.goto(`http://127.0.0.1:${port}/?capture=1&debug=1`);
+await page.goto(`http://127.0.0.1:${port}/walkthrough.html?capture=1&debug=1`);
 await page.waitForFunction(() => window.__curv?.contextReady, null, { timeout: 300000 });
 const tally = {}, samples = {};
 let prev = await page.evaluate(() => window.__curvDebug.cars()); const stuckAt = [];

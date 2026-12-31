@@ -49,7 +49,7 @@ const obs = (p: Page) => p.evaluate(() => (window as unknown as { __obs: { sampl
 const gone = (p: Page, timeout = 170_000) => p.waitForFunction(() => document.getElementById('veil')?.classList.contains('gone') === true, null, { timeout });
 async function open(page: Page) {
   await page.addInitScript(observe);
-  await page.goto('/', { waitUntil: 'commit' });
+  await page.goto('/walkthrough.html', { waitUntil: 'commit' });
 }
 const STAGES = ['Preparing experience', 'Loading architecture', 'Building environment', 'Preparing rendering', 'Finalizing experience', 'Ready'];
 

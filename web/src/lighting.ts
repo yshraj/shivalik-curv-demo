@@ -113,6 +113,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   return {
     sky, skyline, sun, hemi, baseGround, pmrem, st, sunDir, hdriManager,
     get envRT() { return envRT; },
+    /** True once the HDRI (where this tier uses one) has been applied or has failed. */
+    hdriReady: () => !hdriManager || lastHdriTod >= 0,
     rebuildEnv() {
       rebuildProceduralEnv();
     },

@@ -72,7 +72,7 @@ async function captureViewport(browser, viewport, outDir) {
 
   console.log(`\n=== ${viewport.name} (${viewport.width}x${viewport.height}) ===`);
 
-  await page.goto('http://localhost:4173/?capture=1');
+  await page.goto('http://localhost:4173/walkthrough.html?capture=1');
   await waitForReady(page);
 
   const diag = await getDiag(page);

@@ -31,7 +31,7 @@ function watch(page: Page) {
 }
 
 async function boot(page: Page) {
-  await page.goto('/');
+  await page.goto('/walkthrough.html');
   await page.waitForFunction(() => {
     const d = (window as unknown as { __curv?: Diag }).__curv;
     return !!d && (d.contextReady || !!d.failed);
@@ -189,7 +189,7 @@ test('failed model request shows recovery UI and retry succeeds', async ({ page 
   let block = true;
   await page.route('**/models/curv{,_lm}.glb', (r) => (block ? r.abort() : r.continue()));
   const w = watch(page);
-  await page.goto('/');
+  await page.goto('/walkthrough.html');
   await expect(page.locator('#fail')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('#retry')).toBeVisible();
   block = false;
@@ -201,7 +201,7 @@ test('failed model request shows recovery UI and retry succeeds', async ({ page 
 
 test('city context failure degrades to tower-only', async ({ page }) => {
   await page.route('**/assets/context-*.js', (r) => r.abort());
-  await page.goto('/');
+  await page.goto('/walkthrough.html');
   await page.waitForFunction(() => (window as unknown as { __curv?: Diag }).__curv?.ready, null, { timeout: 150_000 });
   await page.waitForTimeout(9000);
   await expect(page.locator('#veil')).toHaveClass(/gone/);
@@ -237,7 +237,7 @@ test('fresh context under CPU and network throttling still loads', async ({ brow
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8 });
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const t0 = Date.now();
-  await page.goto('/');
+  await page.goto('/walkthrough.html');
   await page.waitForFunction(() => (window as unknown as { __curv?: Diag }).__curv?.ready === true, null, { timeout: 170_000 });
   const tTower = Date.now() - t0;
   await page.waitForFunction(() => (window as unknown as { __curv: Diag }).__curv.contextReady, null, { timeout: 170_000 });

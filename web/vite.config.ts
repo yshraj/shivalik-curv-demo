@@ -18,6 +18,7 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 800,
     rollupOptions: {
+      input: { walkthrough: 'walkthrough.html' },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) return 'three';

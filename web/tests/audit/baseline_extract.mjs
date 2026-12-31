@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises';
 const port = process.argv[2] ?? '4173', out = process.argv[3] ?? '/tmp/baseline_instances.json';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-await page.goto(`http://127.0.0.1:${port}/?capture=1&debug=1`);
+await page.goto(`http://127.0.0.1:${port}/walkthrough.html?capture=1&debug=1`);
 await page.waitForFunction(() => window.__curv?.contextReady, null, { timeout: 300000 });
 const dump = async () => page.evaluate(() => {
   const res = [];
