@@ -27,13 +27,20 @@ Headless WebKit blocks all video autoplay, including a plain `<video autoplay mu
 The hero falls back to the final frame there. **Autoplay of the film in real Safari and iOS Safari has not
 been verified.**
 
+The journeys were repeated after the last `hero.ts` change, with a pointer drag on first entry and on
+re-entry. The camera moved in every case. Playwright's Firefox does not support its `isMobile` option and
+drops mouse events when it is set, so the Firefox phone drag was checked with touch enabled and `isMobile`
+off. These are pointer drags, not touches on hardware.
+
 ## Film to live view alignment
 
 The film's last frame and the live embedded view were overlaid at 1440×900, 820×1180, 390×844, 844×340
 and 360×915. The tower edges coincide after `CameraRig.plateFit`.
 
 The last film frame and the still under it were also compared in Chromium, at 1440×900 and 390×844. Their
-mean colour differs by 1 level of 255. An earlier encode left a slight cyan cast (chroma V at 127 instead
+mean colour differs by 1 level of 255. PSNR is 44 dB wide and 25 dB portrait. The portrait figure is
+lower because the browser resamples video and images differently at a fractional scale; the best
+whole-pixel offset is zero and the edges coincide on inspection, with under 1 px of vertical difference. An earlier encode left a slight cyan cast (chroma V at 127 instead
 of 128); `encode.sh` now forces neutral chroma.
 
 ## Comparison with the reference page
@@ -49,11 +56,14 @@ model instead of developer imagery; no logo, QR code or fact icons; "Enter 3D Wa
 
 | | Desktop, unthrottled | Phone emulation: 4× CPU, 10 Mbit/s, 60 ms |
 |---|---|---|
-| First view, first 12 s | about 3.5 MB | about 3.3 MB |
-| Largest contentful paint | 88 ms (local server) | 280 ms (cached local server; indicative only) |
-| Enter to scene ready | 2.6 s | 5.3 s |
+| First view, first 12 s | about 3.1 MB | about 3.2 MB |
+| Largest contentful paint | 60 ms (local server) | 300 ms (local server; indicative only) |
+| Enter to scene ready | 2.7 s | 5.9 s |
 | Extra download on entering | 5.5 MB (was 15.5 MB) | 2.1 MB (was 4.7 MB) |
-| Draw calls / triangles at the opening view | 162 / 1.49 M | 76 / 391 k |
+| Draw calls / triangles when sampled | 80 / 0.80 M | 76 / 391 k |
+
+Measured on the final media. An earlier desktop sample read 162 draw calls and 1.49 M triangles, so treat
+that row as dependent on when the sample is taken.
 
 Frame rates measured in emulation run on the desktop GPU and say nothing about phones. They are not reported.
 
@@ -87,6 +97,19 @@ npm run preview    # http://127.0.0.1:4173/
 PW_GPU=1 npm run test
 ```
 
-`web/dist` is a static site with two pages. Deploy it to any static host that supports HTTP range requests.
-Merging this branch changes the root page of whatever serves `main`: today's 3D app moves to
-`/walkthrough.html`.
+`web/dist` is a static site with two pages.
+
+`main` on `github.com/yshraj/shivalik-curv-demo` carries a `Vercel` commit status for the project
+`oblivio-x/web-1x6y`, so Vercel is connected to the repository. There is no `vercel.json`; the build
+settings live in the Vercel dashboard and were not checked.
+
+```bash
+git push -u origin feat/curv-website   # expected to create a preview deployment (not confirmed)
+# check the preview, then release:
+git switch main
+git merge --no-ff feat/curv-website
+git push origin main                   # expected to deploy production
+```
+
+Releasing changes the root page: today's 3D app moves to `/walkthrough.html`. The new page still has
+`<meta name="robots" content="noindex">`; remove it in `web/index.html` if search engines should list it.

@@ -81,3 +81,13 @@ and the Poly Haven sky in `modeling/hdri/` (CC0).
 | QR code in the RERA block | Omitted | Verified number first |
 | Search indexing | `noindex` | Remove only with client approval |
 | Deployment | Not done | Permission to push and deploy |
+
+## Final corrections, 2026-12-31
+
+- `encode.sh` converts the hero film through grey and forces chroma to 128. The earlier encode left V at 127,
+  a slight cyan cast against the still.
+- The 3D frame is `inert` unless the view is live. A WebGL context lost while the visitor reads the page
+  discards the frame without a message; the next entry boots a new one.
+- The title lettering draws in over frames 248 to 268. The walkthrough camera has an extra waypoint so it
+  no longer whips across the roof.
+- The OpenStreetMap credit also appears in the closing note, because the film and stills use that data.

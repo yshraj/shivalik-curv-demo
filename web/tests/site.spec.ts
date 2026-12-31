@@ -139,7 +139,8 @@ test('no detectable WCAG A or AA violations', async ({ page }) => {
 test('card images keep their shape and the hero fits a short landscape screen', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await held(page);
-  expect((await page.locator('#hero').boundingBox())!.height).toBeLessThanOrEqual(390);
+  const svh = await page.evaluate(() => { const d = document.body.appendChild(document.createElement('div')); d.style.height = '100svh'; const h = d.offsetHeight; d.remove(); return h; });
+  expect(Math.abs((await page.locator('#hero').boundingBox())!.height - svh)).toBeLessThanOrEqual(1);
   for (const [selector, ratio] of [['.cards-anatomy img', 3 / 4], ['.cards-business img', 1280 / 896]] as const) {
     const box = (await page.locator(selector).first().boundingBox())!;
     expect(box.width / box.height).toBeCloseTo(ratio, 1);
