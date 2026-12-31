@@ -33,7 +33,6 @@ export const TOWER_PARAMS = {
   mullionSpacing: P.exoskeleton.mullion_spacing_m.value,
   ringBeamDepth: P.exoskeleton.ring_beam_depth_m.value,
   ringBeamOutset: P.exoskeleton.ring_beam_outset_m.value,
-  spineFrac: P.exoskeleton.spine_frac.value as number[],
   bandFloor: P.feature_band.approx_floor.value,
   bandLouvres: P.feature_band.louvres,
   atrium: {
@@ -90,6 +89,22 @@ export function baseOutline(): [number, number][] {
     pts.push([EAST * Math.cos(a), (LENGTH / 2) * Math.sin(a)]);
   }
   return pts;
+}
+
+/**
+ * Outline indices that carry an exoskeleton column: the point nearest each column angle read off the
+ * floor plan (same rule as gen_geometry.py `column_indices`).
+ */
+export function columnIndices(): number[] {
+  const pts = baseOutline();
+  const nearest = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    const x = (Math.cos(a) < 0 ? WEST : EAST) * Math.cos(a), y = (LENGTH / 2) * Math.sin(a);
+    let best = 0;
+    pts.forEach(([e, n], i) => { if (Math.hypot(e - x, n - y) < Math.hypot(pts[best][0] - x, pts[best][1] - y)) best = i; });
+    return best;
+  };
+  return [...new Set(P.exoskeleton.column_angles_deg.value.map(nearest))].sort((a, b) => a - b);
 }
 
 /** Glass line of the plate at `level`, world x/z. */

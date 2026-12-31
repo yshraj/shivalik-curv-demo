@@ -1,5 +1,5 @@
 {
- "_doc": "DRAFT v5 parameters. v4 (curv_params.json) left most of the west curve frameless; the plan and renders show columns all along it and glazing only at the two tips. Not the web source of truth until the v5 GLB ships.",
+ "_doc": "CANONICAL tower parameters (v5). The shipped web GLB (shivalik_curv_v5_web.glb) is generated from these. v5 puts columns along the whole west curve with glass strips only at the two tips, and adds the open crown storey. curv_params_v5.json is the snapshot; curv_params_v4.json is the previous canonical file.",
  "units": "metres",
  "axes": {
   "up": "Z in Blender (glTF export is Y-up)",

@@ -199,14 +199,16 @@ test.describe('reduced motion', () => {
 test.describe('phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'phone flow');
 
-  test('tap opens the floor panel inside the viewport, with no Enter button and clear of the disclaimer', async ({ page }) => {
+  test('tap opens the floor panel inside the viewport, offering entry only on open floors and clear of the disclaimer', async ({ page }) => {
     await boot(page);
     const vp = page.viewportSize()!;
     await page.touchscreen.tap(Math.round(vp.width / 2), Math.round(vp.height * 0.36)); // the tower sits in the upper middle of the portrait view
     await page.waitForTimeout(500);
     const panel = page.locator('#floorPanel');
     await expect(panel).toBeVisible();
-    await expect(page.locator('#floorPanel .fpPrimary')).toBeHidden();
+    // entry is offered on touch screens too, but only for floors that can be walked
+    const open = (await panel.innerText()).includes('Open floor');
+    await expect(page.locator('#floorPanel .fpPrimary')).toBeVisible({ visible: open });
     const box = await panel.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(vp.width);

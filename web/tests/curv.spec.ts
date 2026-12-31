@@ -182,7 +182,7 @@ test('orbit, zoom constraints and reset', async ({ page, isMobile }, info) => {
   await page.waitForTimeout(3500);
   const c2 = (await diag(page)).camera;
   // M1: hero keyframe of the scroll path (rig.ts KEYS[0] - re-keyed for real OSM site in Iteration 6)
-  expect(Math.hypot(c2[0] - 252, c2[1] - 18, c2[2] - 112)).toBeLessThan(8);
+  expect(Math.hypot(c2[0] - 0, c2[1] - 18, c2[2] - 276)).toBeLessThan(8);
 });
 
 test('failed model request shows recovery UI and retry succeeds', async ({ page }) => {

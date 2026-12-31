@@ -23,9 +23,9 @@ export interface Key { p: [number, number, number]; t: [number, number, number];
  * The ring road circles the large plot NE of the tower.
  */
 export const KEYS: Key[] = [
-  // Key 0: HERO - along the west boulevard, looking NE across the site
-  // Positioned on the boulevard ~280m SW, eye-level, capturing tower silhouette against sky
-  { p: [252, 18, 112], t: [0, 56, 0], fov: 32 },
+  // Key 0: HERO - from the south, where the twist and one glass strip read clearly.
+  // The hero film ends on this pose (modeling/scripts/mobile/hero_drawing.py END); change both together.
+  { p: [0, 18, 276], t: [0, 56, 0], fov: 32 },
   // Key 1: APPROACH - following the curved connector road SW of the tower
   // Low dolly beside the curved road, narrower FOV to compress the tower
   { p: [163, 12, 116], t: [0, 60, 0], fov: 36 },

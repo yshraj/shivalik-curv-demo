@@ -13,6 +13,7 @@ import {
 } from 'three';
 import type { Layout, Box } from './layout';
 import type { InteriorLib } from './lib';
+import { columnIndices } from '../towerParams';
 import type { Pt, Seg } from './walk';
 import { extractDoors, extractWalls } from './offices';
 
@@ -607,14 +608,12 @@ export function buildRoom(L: Layout, env: CubeTexture, centre: Vector3, lowQuali
   }
   inst(new BoxGeometry(MULLION_W, ch, MULLION_DEPTH), dark, mull);
 
-  // exoskeleton columns just outside the glass (ESTIMATED from member sizes and count in curv_params)
-  const cols = 22, colMats: Matrix4[] = [];
-  const perim = perimeter(L.outline);
-  for (let i = 0; i < cols; i++) {
-    const p = pointAt(L.outline, (i + 0.5) * (perim / cols));
+  // exoskeleton columns just outside the glass, at the positions the exterior model uses
+  const colMats: Matrix4[] = columnIndices().map((i) => {
+    const p = L.outline[i];
     const d = Math.hypot(p.x - cen.x, p.z - cen.z) || 1;
-    colMats.push(at(p.x + ((p.x - cen.x) / d) * 1.08, fy + FLOOR_TO_FLOOR / 2, p.z + ((p.z - cen.z) / d) * 1.08, Math.atan2(p.x - cen.x, p.z - cen.z)));
-  }
+    return at(p.x + ((p.x - cen.x) / d) * 1.08, fy + FLOOR_TO_FLOOR / 2, p.z + ((p.z - cen.z) / d) * 1.08, Math.atan2(p.x - cen.x, p.z - cen.z));
+  });
   inst(new BoxGeometry(0.7, FLOOR_TO_FLOOR + 1.5, 0.8), std({ color: WHITE, roughness: 0.5 }), colMats);
 
   // ---- atrium: guard rail on this floor and the floors seen above and below through the void ----
@@ -833,19 +832,4 @@ function centroid(p: Pt[]): Pt {
   let x = 0, z = 0;
   for (const q of p) { x += q.x; z += q.z; }
   return { x: x / p.length, z: z / p.length };
-}
-function perimeter(p: Pt[]): number {
-  let s = 0;
-  for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += Math.hypot(b.x - a.x, b.z - a.z); }
-  return s;
-}
-function pointAt(p: Pt[], s0: number): Pt {
-  let s = s0 % perimeter(p);
-  for (let i = 0; i < p.length; i++) {
-    const a = p[i], b = p[(i + 1) % p.length];
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (s <= len) return { x: a.x + ((b.x - a.x) * s) / len, z: a.z + ((b.z - a.z) * s) / len };
-    s -= len;
-  }
-  return p[0];
 }

@@ -76,13 +76,15 @@ WEIGHT = [
     ("CURV_Frame_RefugeBand", 0.02),
     ("CURV_Frame_Mullions", 0.01),  # not sampled at runtime
     ("CURV_Atrium_Floor", 0.35),   # slab interior, mostly hidden: little texel space
+    ("CURV_Atrium_Skylight", 0.3),
     ("CURV_Core_N", 0.6),
     ("CURV_Roof_Parapet", 0.3),
     ("CURV_Podium_Ramp", 0.8),
 ]
 # Material the runtime expects for each object (names are keys in web/src/tower.ts)
 MATERIAL_BY_PREFIX = [
-    ("CURV_Atrium_Floor", "CURV_Slab"), ("CURV_Atrium_Shaft", "CURV_Glass"), ("CURV_Core_N", "CURV_Core"),
+    ("CURV_Atrium_Floor", "CURV_Slab"), ("CURV_Atrium_Shaft", "CURV_Glass"), ("CURV_Atrium_Skylight", "CURV_Roof"),
+    ("CURV_Core_N", "CURV_Core"),
     ("CURV_Frame_Mullions", "CURV_Mullion"),
     ("CURV_Frame_Members", "CURV_Frame_White"), ("CURV_Frame_RefugeBand", "CURV_Frame_DarkMetal"),
     ("CURV_Podium_Portal", "CURV_Accent_Warm"), ("CURV_Podium_Ramp", "CURV_Paving"),

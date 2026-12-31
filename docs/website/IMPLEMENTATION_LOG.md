@@ -120,7 +120,18 @@ this and adds the open crown storey. It is a Blender-only draft: the website sti
   leave the floor below and nothing appears without an origin. About 8 s per frame at 1920 wide.
 - The finished model is 119.99 m tall, inside the verified 117 to 120 m.
 
-Pending before final hero plates and the walkthrough film: export the v5 GLB, rebake lightmaps, check the
-glass grid shader, floor picking, interior entry, triangle budget and the first camera, then swap the model
-in one commit. The film ends on a new first camera, `p (0, 18, 276)`, `t (0, 56, 0)`, fov 32 in three.js axes.
+The film ends on a new first camera, `p (0, 18, 276)`, `t (0, 56, 0)`, fov 32 in three.js axes.
 Terrace bays on the east face are not modelled.
+
+## v5 model on the website, 2026-12-31 (quality overhaul, phase 2)
+
+The website now ships v5. `curv_params.json` holds the v5 values, so the draft note above is history.
+
+- Core capped at the roof slab; the atrium stays 107 m and ends in a roof skylight (`CURV_Atrium_Skylight`).
+- Storey ring beams lost their inner faces to stay inside the triangle budgets (about 100k triangles).
+- The first web camera is `p (0, 18, 276)`. It must match `END` in `hero_drawing.py`.
+- Interior columns follow `column_angles_deg`, as the exterior does.
+- Lightmaps rebaked. Atlas B (slab, core, podium) still bakes black, as it did for v4: not yet investigated.
+
+Still open: the site's hero media was rendered from v4, so the film-to-live alignment does not hold until
+the new hero plates replace it.

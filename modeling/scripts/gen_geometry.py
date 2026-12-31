@@ -315,7 +315,7 @@ def band_data(poly, z0, z1, d_out=0.0, closed=True):
     return nrm, poly
 
 
-def ring_beam(model_poly, z_top, depth, outset, thick=0.3, chamfer=0.0, skip=None):
+def ring_beam(model_poly, z_top, depth, outset, thick=0.3, chamfer=0.0, skip=None, inner=True):
     """Ring beam of rectangular, or (chamfer>0) chamfered-soffit, section.
 
     `outset` is the radial distance from the plate outline to the beam's inner
@@ -347,7 +347,8 @@ def ring_beam(model_poly, z_top, depth, outset, thick=0.3, chamfer=0.0, skip=Non
         faces.append((OT + i, OT + j, IT + j, IT + i))      # top
         faces.append((SO + i, SO + j, OB + j, OB + i))      # chamfer
         faces.append((IB + i, IB + j, SO + j, SO + i))      # soffit
-        faces.append((IT + i, IT + j, IB + j, IB + i))      # inner wall
+        if inner:
+            faces.append((IT + i, IT + j, IB + j, IB + i))  # inner wall
     if skip:  # cap the two open ends of the arc
         ends = [i for i in range(m) if (i in skip) != ((i + 1) % m in skip)]
         for i in ends:
@@ -408,7 +409,7 @@ def merge(parts):
 
 def build_core(M, mats, coll):
     objs = []
-    top = M.z_roof
+    top = M.z[-1] if "open_crown" in M.P["roof"] else M.z_roof  # the open storey is frame only
     for name, poly in M.core_polys().items():
         v, f = slab_data(poly, [], 0.0, top)
         objs.append(new_obj(f"CURV_Core_{name}", v, f, mats["core"], coll))
@@ -418,13 +419,16 @@ def build_core(M, mats, coll):
 def build_atrium(M, mats, coll):
     P = M.P["atrium"]
     zb = M.z[pv(P, "base_level")]
-    zt = min(zb + pv(P, "height_m"), M.z_roof - 1.0)
+    zt = min(zb + pv(P, "height_m"), M.z_roof - 1.0)  # in v5 this stands 2 m above the roof slab, as a skylight
     print(f"atrium: base z={zb:.1f} top z={zt:.1f} (nominal height {pv(P, 'height_m')} capped by roof)")
     poly = M.atrium_poly()
     # glass walls (inward normal toward void is irrelevant for double-sided glass)
     pa = poly
     v, f = wall_strip(pa, zb, pa, zt)
     objs = [new_obj("CURV_Atrium_Shaft", v, f, mats["glass"], coll, smooth=True)]
+    if "open_crown" in M.P["roof"]:  # skylight over the void, visible through the crown
+        v, f = slab_data(poly, [], zt - 0.1, zt)
+        objs.append(new_obj("CURV_Atrium_Skylight", v, f, mats["roof"], coll))
     # atrium floor slab at base + roof cap frame
     v, f = slab_data(poly, [], zb - 0.4, zb)
     objs.append(new_obj("CURV_Atrium_Floor", v, f, mats["slab"], coll))
@@ -442,7 +446,8 @@ def build_plates(M, mats, coll, levels=None):
         t = M.t(k)
         outer = M.outline_inset(t, -pv(M.P, "plate", "slab_edge_outset_m"))
         z1 = M.z[k]
-        v, f = slab_data(outer, holes, z1 - M.slab_t, z1)
+        closed = k == M.n_levels - 1 and "open_crown" in M.P["roof"]  # core ends below: only the atrium is open
+        v, f = slab_data(outer, [M.atrium_poly()] if closed else holes, z1 - M.slab_t, z1)
         objs.append(new_obj(f"CURV_Plate_{k:03d}", v, f, mats["slab"], coll))
     return objs
 
@@ -468,7 +473,8 @@ def build_exoskeleton(M, mats, coll):
         t = M.t(k)
         outer = M.outline_at(t)
         d = crown if k == M.n_levels - 1 and "open_crown" not in M.P["roof"] else depth
-        v, f = ring_beam(outer, M.z[k], d, outset, thick, cham, spine)
+        # inner walls face the core and are never seen, except where the open crown shows the far side
+        v, f = ring_beam(outer, M.z[k], d, outset, thick, cham, spine, inner=k == M.n_levels - 1)
         objs.append(new_obj(f"CURV_Frame_Ring_{k:03d}", v, f, mats["frame"], coll))
     # Columns: one outline index carried from plate k to plate k+1, so the twist
     # leans every member - the fan that the massing diagram is named for.
@@ -628,7 +634,7 @@ def build_mullions(M, mats, coll):
                                 B + B.xy.to_3d().normalized() * depth * 0.3, (0, 0, 1), depth * 0.6, w)
                 base = len(verts)
                 verts += [Vector(p) for p in pv_]
-                faces += [tuple(i + base for i in f) for n, f in enumerate(pf) if n in (2, 4, 5)]  # no end caps (they butt) and no back face (on the glass)
+                faces += [tuple(i + base for i in f) for n, f in enumerate(pf) if n in (2, 5)]  # soffit and front: no end caps (they butt), back on the glass, top unseen from the ground
         objs.append(new_obj(f"CURV_Frame_Mullions_{k:03d}", verts, faces, mats["mullion"], coll))
     return objs
 

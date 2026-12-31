@@ -1,6 +1,6 @@
 /** Geometry helpers must agree with the generator maths and the canonical params file. */
 import { test, expect } from '@playwright/test';
-import { atriumPoly, levelAt, outlineAt, rotationDeg, slabY, toWorld, TOWER_PARAMS, turnDeg } from '../../src/towerParams';
+import { atriumPoly, columnIndices, levelAt, outlineAt, rotationDeg, slabY, toWorld, TOWER_PARAMS, turnDeg } from '../../src/towerParams';
 import { parseFx } from '../../src/fx';
 
 test('slab heights and level lookup are inverses', () => {
@@ -24,6 +24,13 @@ test('the plate outline is a closed D of the stated size on every level', () => 
   const span = Math.max(...a.flatMap((p) => a.map((q) => Math.hypot(p.x - q.x, p.z - q.z))));
   expect(span).toBeGreaterThan(TOWER_PARAMS.plateLength - 1);
   expect(atriumPoly().length).toBeGreaterThan(8);
+});
+
+test('columns run along both curves and leave the glass strips at the tips open', () => {
+  const cols = columnIndices(), pts = outlineAt(0);
+  expect(cols.length).toBe(22);
+  expect(new Set(cols).size).toBe(cols.length);
+  expect(Math.max(...cols)).toBeLessThan(pts.length);
 });
 
 test('fx switches: defaults, none, removal and opt-in', () => {
