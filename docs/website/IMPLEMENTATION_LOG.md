@@ -107,3 +107,20 @@ approvals table above.
   `web/public/media/`.
 - Scroll and swipe inside the frame are untested on iOS Safari. If they fail on a device, open
   `walkthrough.html` as a full page on phones.
+
+## Visual benchmark on the v5 model, 2026-12-31 (quality overhaul, phase 2)
+
+The shipped v4 model has glazing on the wrong face. The plan and renders show columns along the whole
+west curve and narrow glass strips only at the two tips. `modeling/params/curv_params_v5.json` corrects
+this and adds the open crown storey. It is a Blender-only draft: the website still ships v4.
+
+- Regenerate the v5 blend: `Blender -b -noaudio --factory-startup --python modeling/scripts/build_scene.py -- --params modeling/params/curv_params_v5.json --blend "$PWD/modeling/blend/shivalik_curv_v5.blend"`
+- Benchmark still: `modeling/scripts/mobile/exterior_v5.py` (camera solved from the client's hero card).
+- Hero film: `modeling/scripts/mobile/hero_drawing.py`. One growth front drives every floor, so parts
+  leave the floor below and nothing appears without an origin. About 8 s per frame at 1920 wide.
+- The finished model is 119.99 m tall, inside the verified 117 to 120 m.
+
+Pending before final hero plates and the walkthrough film: export the v5 GLB, rebake lightmaps, check the
+glass grid shader, floor picking, interior entry, triangle budget and the first camera, then swap the model
+in one commit. The film ends on a new first camera, `p (0, 18, 276)`, `t (0, 56, 0)`, fov 32 in three.js axes.
+Terrace bays on the east face are not modelled.
