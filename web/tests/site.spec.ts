@@ -22,7 +22,7 @@ async function held(page: Page) {
 test('page has every section, both legal notices and no disputed claim', async ({ page }) => {
   const errors = watch(page);
   await held(page);
-  for (const name of ['Not designed to fit in.', 'A 120-metre twist', 'Engineered down to every degree.', 'A walk through CURV.', 'Business, Done Right', 'Designed for everyday life.', 'Connected Ecosystem', 'Ready to Take the Next Step?']) {
+  for (const name of ['Not designed to fit in.', 'A 120-metre twist', 'Engineered down to every degree.', 'Business, Done Right', 'Designed for everyday life.', 'Connected Ecosystem', 'Ready to Take the Next Step?']) {
     await expect(page.getByRole('heading', { name: new RegExp(name.replace(/[.?]/g, '\\$&')) }).first()).toBeAttached();
   }
   const text = await page.locator('body').innerText();
@@ -30,11 +30,11 @@ test('page has every section, both legal notices and no disputed claim', async (
   expect(text).toContain('Not an official Shivalik Group portal');
   await expect(page.locator('nav, footer')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-  // every image and both films resolve
+  // every image and the hero films resolve
   for (const src of await page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('img')].map((i) => i.currentSrc || i.src))) {
     expect((await page.request.get(src)).status(), src).toBe(200);
   }
-  for (const file of ['walk.mp4', 'walk-poster.jpg', 'hero-wide.mp4', 'hero-portrait.mp4', 'first-wide.jpg', 'first-portrait.jpg', 'plate-wide.jpg', 'plate-portrait.jpg']) {
+  for (const file of ['hero-wide.mp4', 'hero-portrait.mp4', 'first-wide.jpg', 'first-portrait.jpg', 'plate-wide.jpg', 'plate-portrait.jpg']) {
     expect((await page.request.head(`/media/${file}`)).status(), file).toBe(200);
   }
   expect(errors).toEqual([]);
@@ -47,38 +47,153 @@ test('the walkthrough app is not downloaded until it is asked for', async ({ pag
   expect(requests.filter((u) => /three-|\.glb|walkthrough/.test(u))).toEqual([]);
 });
 
-test('enter, look around, exit and return without reloading the 3D view', async ({ page }) => {
+type Diag = { camera: number[]; prog: number; tod: number };
+const inApp = (page: Page) => page.frameLocator('iframe');
+const diag = (page: Page) => inApp(page).locator('body').evaluate(() => {
+  const d = (window as unknown as { __curv: Diag }).__curv;
+  return { y: scrollY, prog: d.prog, tod: d.tod, distance: Math.hypot(...d.camera) };
+});
+const enter = async (page: Page) => { await page.locator('#enter').click(); await live(page); };
+const lastStop = async (page: Page) => {
+  await page.keyboard.press('End');
+  await expect.poll(async () => (await diag(page)).prog, { timeout: 60_000 }).toBeGreaterThan(0.99);
+};
+
+test('enter, travel the six stops both ways, exit and return to a fresh first visit', async ({ page }) => {
   const errors = watch(page);
   await held(page);
-  await page.locator('#enter').click();
-  await live(page);
-  await expect(page.locator('#controls')).toBeVisible();
+  await enter(page);
   await expect(page.locator('#enter')).toBeHidden();
+  await expect(page.locator('#exit')).toBeVisible();
   await expect(page.locator('#osm')).toBeVisible();
   expect(await page.evaluate(() => document.body.classList.contains('locked'))).toBe(true);
-
-  const app = page.frameLocator('iframe');
-  const distance = () => app.locator('body').evaluate(() => Math.hypot(...(window as unknown as { __curv: { camera: number[] } }).__curv.camera));
-  const before = await distance();
-  await page.locator('#zin').click();
-  await expect.poll(distance).toBeLessThan(before * 0.9);
-  await page.locator('#reset').click();
-  await expect.poll(distance).toBeGreaterThan(before * 0.99);
+  const app = inApp(page);
   await app.locator('body').evaluate(() => { (window as unknown as { keep: number }).keep = 1; });
+
+  for (const [key, stops] of [['PageDown', [1, 2, 3, 4, 5]], ['PageUp', [4, 3, 2, 1, 0]]] as const) {
+    for (const stop of stops) {
+      await page.keyboard.press(key);
+      await expect.poll(async () => Math.abs((await diag(page)).prog - stop / 5), { timeout: 60_000 }).toBeLessThan(0.01);
+      await expect(app.locator(`.cap[data-stop="${stop}"]`)).toHaveClass(/on/);
+    }
+  }
+  await lastStop(page);
+  await expect(app.getByRole('button', { name: 'Continue to the site' })).toBeVisible();
+
+  await app.locator('#opts').click();
+  await app.getByRole('radio', { name: 'Night' }).click();
+  await expect.poll(async () => (await diag(page)).tod).toBe(3);
+  await page.keyboard.press('Escape'); // closes the panel first
+  expect(await state(page)).toBe('live');
+  await expect(app.locator('#panel')).toBeHidden();
 
   await page.locator('#exit').click();
   expect(await state(page)).toBe('held');
   await expect(page.locator('#enter')).toBeFocused();
-  await expect(page.locator('#controls')).toBeHidden();
   expect(await page.evaluate(() => document.body.classList.contains('locked'))).toBe(false);
 
-  await page.locator('#enter').click();
-  await live(page);
+  await enter(page);
   expect(await app.locator('body').evaluate(() => (window as unknown as { keep?: number }).keep)).toBe(1);
+  await expect.poll(() => diag(page)).toMatchObject({ y: 0, tod: 0 });
+  expect((await diag(page)).prog).toBeLessThan(0.01);
   await page.keyboard.press('Escape');
   expect(await state(page)).toBe('held');
   await expect(page.locator('iframe')).toHaveCount(1);
   expect(errors).toEqual([]);
+});
+
+test('the wheel travels the path, zooms only with Ctrl, and does nothing during the reveal', async ({ page, isMobile }) => {
+  test.skip(!!isMobile, 'no wheel on a phone');
+  await held(page);
+  await page.locator('#enter').click();
+  await expect(page.locator('#hero')).toHaveAttribute('data-state', 'revealing', { timeout: 150_000 });
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, 600);
+  await live(page);
+  expect((await diag(page)).y).toBe(0);
+  const before = (await diag(page)).distance;
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await diag(page)).distance).toBeLessThan(before * 0.9);
+  expect((await diag(page)).y).toBe(0);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(async () => (await diag(page)).y).toBeGreaterThan(300);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('the guided tour runs and can be stopped, or left by Exit', async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 1000, 'phones and tablets have no tour');
+  await held(page);
+  await enter(page);
+  const tour = inApp(page).locator('#tour');
+  await tour.click();
+  await expect(tour).toHaveText('Stop tour');
+  await expect.poll(async () => (await diag(page)).prog, { timeout: 60_000 }).toBeGreaterThan(0.05);
+  await page.locator('#exit').click();
+  await page.waitForTimeout(1500);
+  await enter(page);
+  await expect(tour).toHaveText('Tour');
+  await page.waitForTimeout(2000);
+  expect((await diag(page)).y).toBe(0);
+});
+
+test('an office floor can be entered, and Exit from inside resets it', async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? 0) < 1000, 'phones and tablets stay lightweight');
+  const errors = watch(page);
+  await held(page);
+  await enter(page);
+  const app = inApp(page);
+  const inside = () => app.locator('body').evaluate(() => document.body.dataset.interior === '1');
+  // open the floor panel by clicking the tower, which the first stop centres
+  await page.mouse.click(720, 420);
+  await expect(app.locator('#floorPanel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(app.locator('#floorPanel')).toBeHidden();
+  expect(await state(page)).toBe('live');
+  await page.mouse.click(720, 420);
+  await app.getByRole('button', { name: 'Enter floor' }).click();
+  await expect.poll(inside, { timeout: 90_000 }).toBe(true);
+  await page.locator('#exit').click();
+  await page.waitForTimeout(6000);
+  await enter(page);
+  expect(await inside()).toBe(false);
+  await expect(app.locator('#floorPanel')).toBeHidden();
+  expect((await diag(page)).prog).toBeLessThan(0.01);
+  expect(errors).toEqual([]);
+});
+
+test('on a phone the light choices are Day, Dusk and Night, and nothing heavy is offered', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch layout');
+  await held(page);
+  await enter(page);
+  const app = inApp(page);
+  await app.locator('#opts').click();
+  await expect(app.getByRole('radio')).toHaveCount(3);
+  await expect(app.locator('#tour')).toBeHidden();
+  await app.getByRole('radio', { name: 'Dusk' }).click();
+  await expect.poll(async () => (await diag(page)).tod).toBe(2);
+});
+
+test('a swipe up travels the path; a sideways drag turns the view without travelling', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch gestures');
+  await held(page);
+  await enter(page);
+  const cdp = await page.context().newCDPSession(page);
+  const drag = async (dx: number, dy: number) => {
+    const at = (k: number) => [{ x: 195 + dx * k, y: 480 + dy * k }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i / 10) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const camera = () => inApp(page).locator('body').evaluate(() => (window as unknown as { __curv: Diag }).__curv.camera);
+  const before = await camera();
+  await drag(160, 0);
+  await expect.poll(async () => Math.abs((await camera())[0] - before[0])).toBeGreaterThan(20);
+  expect((await diag(page)).y).toBe(0);
+  await drag(0, -300);
+  await expect.poll(async () => (await diag(page)).y).toBeGreaterThan(100);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
 test('map attribution is always on the page', async ({ page }) => {

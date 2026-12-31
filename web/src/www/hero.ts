@@ -19,7 +19,7 @@ export function hero(reduceMotion: boolean) {
   const copy = $('copy'), dust = $<HTMLCanvasElement>('dust');
   const enter = $<HTMLButtonElement>('enter'), skip = $('skip');
   const loading = $('loading'), ring = $<SVGCircleElement>('ring');
-  const problem = $('problem'), controls = $('controls'), hint = $('hint'), osm = $('osm');
+  const problem = $('problem'), controls = $('controls'), osm = $('osm');
   const portrait = matchMedia('(max-aspect-ratio: 619/1000)');
   const plate = () => `./media/plate-${portrait.matches ? 'portrait' : 'wide'}.jpg`;
 
@@ -28,13 +28,16 @@ export function hero(reduceMotion: boolean) {
   let app: CurvEmbed | null = null;
   let attempt = 0;
   let poll = 0;
-  let hintTimer = 0;
+  let leaveTimer = 0;
+  let leaving: Promise<void> | null = null;
 
   const to = (next: State) => {
     state = next;
     root.dataset.state = next;
     root.classList.toggle('playing', next === 'film');
     root.classList.toggle('entered', next === 'revealing' || next === 'live');
+    // the hero fills the dynamic viewport while the walkthrough is in it; set before the reveal so nothing resizes during it
+    root.classList.toggle('full', next === 'loading' || next === 'revealing' || next === 'live');
     skip.hidden = next !== 'film';
     loading.hidden = next !== 'loading';
     controls.hidden = next !== 'live';
@@ -135,7 +138,11 @@ export function hero(reduceMotion: boolean) {
     $('cancel').focus({ preventScroll: true });
     try {
       if (!app) app = await boot();
-      else app.resume();
+      else {
+        if (leaveTimer) settle(); // came back before the last visit was tidied away
+        await leaving;
+        app.resume();
+      }
       if (mine !== attempt) return;
       clearInterval(poll);
       to('revealing');
@@ -147,19 +154,18 @@ export function hero(reduceMotion: boolean) {
       await app.reveal(new URL(plate(), location.href).href, reduceMotion ? 1 : 2400, () => { if (mine === attempt) stage.classList.add('gone'); });
       if (mine !== attempt) return;
       to('live');
-      showHint();
-      $('exit').focus({ preventScroll: true });
+      frame!.focus({ preventScroll: true });
+      app.start(exit3d);
     } catch {
       if (mine === attempt) fail('The 3D view could not start on this device or connection.');
     }
   }
 
-  function showHint() {
-    hint.textContent = matchMedia('(pointer: coarse)').matches ? 'Drag to look around. Pinch to zoom.' : 'Drag to look around. Scroll to zoom. Esc to exit.';
-    hint.hidden = false;
-    hint.classList.remove('faded');
-    clearTimeout(hintTimer);
-    hintTimer = window.setTimeout(() => hint.classList.add('faded'), 4500);
+  /** Resets the walkthrough for the next visit. Runs once the still covers it again. */
+  function settle() {
+    clearTimeout(leaveTimer);
+    leaveTimer = 0;
+    leaving = app?.leave() ?? null;
   }
 
   function exit3d() {
@@ -168,17 +174,18 @@ export function hero(reduceMotion: boolean) {
     clearInterval(poll);
     // Leaving mid-load discards the half-booted frame; a finished one is kept for the next visit.
     if (!app) { frame?.remove(); frame = null; }
-    hint.hidden = true;
     stage.classList.remove('gone');
     root.classList.remove('dusting');
     to('held');
-    const paused = app;
-    setTimeout(() => { if (state === 'held') paused?.pause(); }, 600);
+    clearTimeout(leaveTimer);
+    leaveTimer = app ? window.setTimeout(settle, 550) : 0;
     enter.focus({ preventScroll: true });
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') exit3d();
+    // Escape closes the innermost layer first: a panel inside the walkthrough, then the walkthrough itself
+    if (e.key !== 'Escape' || e.defaultPrevented || (state === 'live' && app?.escape())) return;
+    exit3d();
   }
 
   enter.addEventListener('click', enter3d);
@@ -186,9 +193,6 @@ export function hero(reduceMotion: boolean) {
   $('exit').addEventListener('click', exit3d);
   $('retry').addEventListener('click', enter3d);
   $('dismiss').addEventListener('click', () => { problem.hidden = true; enter.focus(); });
-  $('zin').addEventListener('click', () => app?.zoom(0.8));
-  $('zout').addEventListener('click', () => app?.zoom(1.25));
-  $('reset').addEventListener('click', () => app?.reset());
   addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', () => {
     if (state === 'live') document.hidden ? app?.pause() : app?.resume();

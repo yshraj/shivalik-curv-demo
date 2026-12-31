@@ -54,15 +54,8 @@
     <button type="button" class="ghost" id="dismiss">Close</button>
   </div>
 
-  <div class="controls" id="controls" role="toolbar" aria-label="3D view controls" hidden>
-    <button type="button" id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-    <button type="button" id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-    <button type="button" id="reset" aria-label="Reset view"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg></button>
-    <button type="button" id="exit" class="exit">Exit 3D Walkthrough</button>
-  </div>
-  <p class="hint" id="hint" hidden></p>
-
-  <p class="legal" id="legal">
+  <div class="controls" id="controls" hidden><button type="button" class="exit" id="exit">Exit 3D Walkthrough</button></div>
+    <p class="legal" id="legal">
     <span>Concept visualization by OblivioX. Not an official Shivalik Group portal.</span>
     <span id="osm" hidden>Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a></span>
   </p>
@@ -101,19 +94,6 @@
       </ul>
     </div>
     <p class="swipe">SWIPE TO EXPLORE - 7 DETAILS</p>
-  </div>
-</section>
-
-<section class="tour pad" aria-labelledby="tour-title">
-  <div class="wrap">
-    <p class="eyebrow">Walkthrough</p>
-    <h2 id="tour-title">A walk through <em>CURV.</em></h2>
-    <p class="intro">Step inside the form. A cinematic tour through the tower, its spaces, and the skyline it shapes.</p>
-    <div class="screen">
-      <video id="tour" controls playsinline preload="none" poster="./media/walk-poster.jpg" aria-label="Cinematic film circling the CURV tower. No sound.">
-        <source src="./media/walk.mp4" type="video/mp4">
-      </video>
-    </div>
   </div>
 </section>
 

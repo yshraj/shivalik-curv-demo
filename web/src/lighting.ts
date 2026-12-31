@@ -98,6 +98,12 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
   const hdriManager: HDRIManager | null = fx('hdri') && !q.mobile ? createHDRIManager(renderer) : null;
   let currentHdriEnv: Texture | null = null;
   let lastHdriTod = -1;
+  let wantedTod = -1; // a slow download must not replace the light chosen after it was requested
+  const envLevel = (t: number) => {
+    if (!hdriManager) return 1;
+    const a = Math.floor(t), b = Math.min(3, a + 1);
+    return hdriManager.getIntensity(a) + (hdriManager.getIntensity(b) - hdriManager.getIntensity(a)) * (t - a);
+  };
 
   const st = makeState();
   const sunDir = new Vector3();
@@ -127,9 +133,11 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
 
       // Skip if same TOD and HDRI already loaded
       const roundedTod = Math.floor(todIndex);
+      wantedTod = roundedTod;
       if (roundedTod === lastHdriTod && currentHdriEnv) return;
 
       hdriManager.load(roundedTod, pmrem, (envMap) => {
+        if (roundedTod !== wantedTod) return;
         if (envMap) {
           // Apply HDRI environment with TOD-based intensity
           scene.environment = envMap;
@@ -143,6 +151,10 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
           lastHdriTod = roundedTod;
         }
       });
+    },
+    /** Fetch the other skies ahead of the first change of light. */
+    preload() {
+      for (const t of [1, 2]) hdriManager?.load(t, pmrem, () => {});
     },
     /** Apply time of day `t` (0 day .. 3 night). The environment map is rebuilt by the caller. */
     apply(t: number, tower: Tower | null, ctx: Context | null) {
@@ -159,7 +171,7 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
       renderer.toneMappingExposure = st.exposure * (gain.day + (gain.night - gain.day) * st.night);
       // Apply HDRI intensity if using HDRI, otherwise use procedural envInt
       if (hdriManager && currentHdriEnv) {
-        scene.environmentIntensity = st.envInt * hdriManager.getIntensity(Math.floor(t));
+        scene.environmentIntensity = st.envInt * envLevel(t);
       } else {
         scene.environmentIntensity = st.envInt;
       }

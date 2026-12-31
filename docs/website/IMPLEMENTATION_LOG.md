@@ -91,3 +91,19 @@ and the Poly Haven sky in `modeling/hdri/` (CC0).
 - The title lettering draws in over frames 248 to 268. The walkthrough camera has an extra waypoint so it
   no longer whips across the roof.
 - The OpenStreetMap credit also appears in the closing note, because the film and stills use that data.
+
+## Walkthrough restored in the embedded view, 2026-12-31 (quality overhaul, phase 1)
+
+The embedded view runs the same scroll, light, tour and interior features as `walkthrough.html`.
+This replaces the switch-offs from commit `c83a3ec`, and the "Interior walkthrough" row in the
+approvals table above.
+
+- All walkthrough controls live inside the frame (`web/src/embed-ui.ts`, `embed-ui.css`). The website
+  keeps only "Exit 3D Walkthrough" and the loading and error messages.
+- The parent's zoom and reset buttons are removed. Ctrl or Cmd with the wheel zooms.
+- Exit resets the session: light, scroll position, tour, floor panel and interior.
+- Phones get Day, Dusk and Night, the guided tour is hidden, and the interior is not loaded.
+- The walkthrough film section is removed until a replacement is rendered. The media files stay in
+  `web/public/media/`.
+- Scroll and swipe inside the frame are untested on iOS Safari. If they fail on a device, open
+  `walkthrough.html` as a full page on phones.

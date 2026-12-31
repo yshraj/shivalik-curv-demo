@@ -42,6 +42,8 @@ export interface Interior {
   enter(level: number): void;
   /** Leave the walkthrough and return to the tower view. */
   exit(): void;
+  /** Close the floor panel and drop a walk that has not started yet. */
+  reset(): void;
   /** 'idle' | 'flying' | 'inside' | 'leaving' */
   readonly state: string;
   /** True while the walkthrough owns input or the camera. */
@@ -117,6 +119,7 @@ export function installInterior(deps: InteriorDeps): Interior {
     setTod(s: TodState) { tod = s; void tod; },
     enter,
     exit,
+    reset() { pendingLevel = null; pick?.select(null); panel?.hide(); },
     get state() { return room?.state ?? 'idle'; },
     get inside() { return inside(); },
     dispose() {

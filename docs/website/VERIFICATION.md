@@ -2,6 +2,24 @@
 
 Date: 2026-12-31. Branch `feat/curv-website`. Machine: Apple M4 Pro, macOS, Node 26, Blender 5.2.2.
 
+## Walkthrough restoration, 2026-12-31 (quality overhaul, phase 1)
+
+This section supersedes the counts and journeys below for the embedded view. The zoom and reset buttons
+and the walkthrough film section described below no longer exist.
+
+| Run | Result |
+|---|---|
+| Full Playwright suite, GPU, desktop, tablet and phone projects | 228 passed, 30 skipped |
+| Website tests (`site.spec.ts`), rerun after a final rebuild | 40 passed, 8 skipped |
+
+Checked in Chromium emulation: all six stops by wheel and by touch swipe, both directions; four light
+modes on desktop and three on phones; Exit and re-entry; Escape closing a panel before leaving; the
+interior opening and Exit from inside it. The final plate and the live view were overlaid again at
+1440×900, 820×1180, 390×844, 844×340 and 360×915; the tower edges coincide.
+
+Not measured: the 300 ms scroll settle target, the 60 fps target and the 0.6 to 1.2 s light change.
+Scroll and swipe inside the frame are untested on iOS Safari and on any physical device.
+
 ## Automated tests
 
 | Run | Result |

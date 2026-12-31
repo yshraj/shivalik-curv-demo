@@ -14,8 +14,12 @@ export interface CurvEmbed {
   ready: Promise<void>;
   /** Real start-up progress, 0..1. */
   progress(): number;
-  zoom(factor: number): void;
-  reset(): void;
+  /** The reveal is over: allow scrolling, show the controls. `onContinue` is the "back to the site" action. */
+  start(onContinue: () => void): void;
+  /** Closes the innermost open layer (panel, office walk). False when there is nothing left to close. */
+  escape(): boolean;
+  /** Reset to the first stop in daylight, then pause rendering. */
+  leave(): Promise<void>;
   pause(): void;
   resume(): void;
   /** Show the plate, then paint the live scene over it. `onStart` fires once the plate frame is on screen. */

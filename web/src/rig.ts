@@ -108,10 +108,12 @@ export class CameraRig {
     // Portrait screens: keep the horizontal field roughly constant by widening the vertical one,
     // otherwise the tower (about 80 m across) overflows the frame on a phone.
     let widen = MathUtils.clamp(0.62 / this.camera.aspect, 1, 1.9);
-    if (this.plateFit) {
+    // The match only matters where the plate is: blend back to the normal framing over the first tenth of the path.
+    const fit = this.plateFit ? 1 - MathUtils.smoothstep(this.prog, 0, 0.1) : 0;
+    if (fit > 0) {
       // The film is shown object-fit: cover. Match its vertical field after that crop, on any screen shape.
       const plate = this.camera.aspect < 0.62 ? PLATE_ASPECT.portrait : PLATE_ASPECT.wide;
-      widen = MathUtils.clamp(0.62 / plate, 1, 1.9) * Math.min(1, plate / this.camera.aspect);
+      widen = MathUtils.lerp(widen, MathUtils.clamp(0.62 / plate, 1, 1.9) * Math.min(1, plate / this.camera.aspect), fit);
     }
     this.camera.fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(baseFov) / 2) * widen));
 

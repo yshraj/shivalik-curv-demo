@@ -21,6 +21,7 @@ import { Loader, type Track } from './loader';
 import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
 import { installStory } from './story';
+import { installTourUi } from './embed-ui';
 import { installInterior } from './interior';
 import type { Context } from './context';
 import { fx } from './fx';
@@ -230,8 +231,8 @@ const shaftSunP = new Vector3();
 const themeNight = () => document.documentElement.dataset.theme === 'night';
 let envDirty = true, lastEnv = 0;
 // Floor walkthrough: pick a floor, walk an office. Its chunk is requested on the first Enter only.
-// the website hero shows the exterior only; floor picking and the office walkthrough stay on the standalone page
-const interior = embedded ? { update: () => false, dispose() {} } : installInterior({
+// on phones the embedded view stays lightweight: no floor picking or office walkthrough there
+const interior = embedded && q.mobile ? null : installInterior({
   renderer, scene, camera, composer, renderPass, gtao, canvas,
   getTower: () => tower?.group ?? null,
   tod: st, lowQuality: q.mobile, reduce,
@@ -280,7 +281,7 @@ function setTod(i: number) {
   todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === i)));
   placePill(i);
   todFrom = todCur; todTo = i; todStart = performance.now() / 1000; todMoving = true;
-  todDur = reduce ? 0.3 : 1.3 + Math.abs(i - todCur) * 0.85;
+  todDur = reduce ? 0.3 : 0.6 + Math.abs(i - todCur) * 0.2;
   diag.todTarget = i;
 }
 todBtns.forEach((b, i) => b.addEventListener('click', () => setTod(i)));
@@ -301,7 +302,8 @@ function setPanel(open: boolean) {
   if (open) placePill(todBtns.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
 }
 optsBtn.addEventListener('click', () => setPanel(Boolean(panel.hidden)));
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { setPanel(false); optsBtn.focus(); } });
+// preventDefault tells the website around an embedded view that this Escape is used up
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); setPanel(false); optsBtn.focus(); } });
 addEventListener('pointerdown', (e) => { if (!panel.hidden && !$('ui').contains(e.target as Node)) setPanel(false); });
 $('tour').addEventListener('click', () => setPanel(false));
 installHint();
@@ -309,7 +311,7 @@ installHint();
 const resetBtn = $('reset');
 resetBtn.addEventListener('click', () => {
   rig.resetOffsets();
-  scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  if (!embedded) scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); // embedded: stay at this stop
 });
 
 // ---------- input ----------
@@ -341,8 +343,7 @@ const up = (e: PointerEvent) => {
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', (e) => {
-  // plain wheel scrolls the standalone story; embedded there is no story, so it zooms
-  if (!embedded && !(e.ctrlKey || e.metaKey)) return;
+  if (!(e.ctrlKey || e.metaKey)) return; // plain wheel scrolls the story
   e.preventDefault();
   rig.zoomBy(Math.exp(e.deltaY * 0.0025));
 }, { passive: false });
@@ -545,7 +546,7 @@ async function run() {
   }
 }
 // a page kept in the back/forward cache comes back as it was, so the walkthrough is only torn down for good
-addEventListener('pagehide', (e) => { if (!e.persisted) interior.dispose(); towerCtl.abort(); loader.cancel(); });
+addEventListener('pagehide', (e) => { if (!e.persisted) interior?.dispose(); towerCtl.abort(); loader.cancel(); });
 // ---------- loop ----------
 /**
  * M3: Quality Controller (Iteration 6)
@@ -586,13 +587,14 @@ function tick(now: number) {
   }
   if (scrubPending >= 0 && now - lastScrubApply > 100) { applyTod(scrubPending); lastScrubApply = now; scrubPending = -1; }
   if (envDirty && (scrubbing ? now - lastEnv > 100 : (now - lastEnv > (q.mobile ? 260 : 130) || !todMoving))) {
-    // Use HDRI-based IBL when available, fall back to procedural sky
-    light.updateHdriEnv(todCur); envDirty = false; lastEnv = now;
+    // Use HDRI-based IBL when available, fall back to procedural sky. During a change of light the
+    // sky is swapped once, at the midpoint, not at every preset passed on the way.
+    light.updateHdriEnv(todMoving ? (now / 1000 - todStart < todDur / 2 ? todFrom : todTo) : todCur); envDirty = false; lastEnv = now;
   }
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-  const sp = embedded ? 0 : Math.min(1, Math.max(0, scrollY / maxScroll));
-  const owned = interior.update(dt); // true while the walkthrough is flying, inside, or leaving
+  const sp = Math.min(1, Math.max(0, scrollY / maxScroll));
+  const owned = interior?.update(dt) ?? false; // true while the walkthrough is flying, inside, or leaving
   if (owned !== storyHidden) { storyHidden = owned; story?.setHidden(owned); }
   if (owned) { /* the walkthrough owns the camera */ } else if (freeCam) {
     camera.position.set(...freeCam.p);
@@ -602,7 +604,7 @@ function tick(now: number) {
   } else rig.update(dt, sp);
   story?.update(sp);
   diag.prog = rig.prog;
-  resetBtn.classList.toggle('show', rig.userOffset > 0.03 || scrollY > 80);
+  resetBtn.classList.toggle('show', rig.userOffset > 0.03 || (!embedded && scrollY > 80));
 
   if (tower) {
     // architectural reveal: the rooms behind the glass brighten while the camera studies the frame,
@@ -738,18 +740,54 @@ canvas.addEventListener('webglcontextrestored', () => location.reload());
 
 placePill(todTo);
 // Story layer (captions, rail, ?stop=, ?present=1, scrubber). Hidden while the user is inside an office.
-const story = fx('story') && !embedded ? installStory({ rig, setTod, setTodScalar, getTod: () => todCur, reduced: reduce }) : null;
+const story = fx('story') ? installStory({ rig, setTod, setTodScalar, getTod: () => todCur, reduced: reduce }) : null;
 if (embedded) {
   const ready = boot().then(settle);
   ready.catch(() => {});
   let revealRun = 0;
+  let session = 0; // bumped by every resume, so a leave that is still settling does not pause a new visit
+  const tourUi = installTourUi({ q, story, rig, canvas });
+  const jumpTod = (i: number) => {
+    todMoving = false; scrubbing = false; todCur = todFrom = todTo = i;
+    todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === i)));
+    diag.todTarget = i;
+    applyTod(i);
+  };
+  /** Back to the state of a first visit, so the next entry starts at the first stop in daylight. */
+  async function leave() {
+    const mine = session;
+    document.documentElement.classList.remove('live');
+    tourUi.end();
+    story?.stop();
+    setPanel(false);
+    interior?.reset();
+    // an office walk can only be left once it has arrived
+    while (interior && interior.state !== 'idle' && mine === session) { interior.exit(); await new Promise((r) => setTimeout(r, 100)); }
+    if (mine !== session) return;
+    scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    rig.resetOffsets(); rig.snap(); rig.prog = 0;
+    jumpTod(0);
+    const until = performance.now() + 4000;
+    while (performance.now() < until && (envDirty || (!!probe && !!ctx && cityMix < 1))) await new Promise((r) => setTimeout(r, 100));
+    await nextFrame(); await nextFrame();
+    if (mine === session) { loopEnabled = false; renderer.setAnimationLoop(null); }
+  }
   (window as unknown as { curvEmbed: CurvEmbed }).curvEmbed = {
     ready,
     progress: () => loader.actual,
-    zoom: (f) => { rig.zoomBy(f); rig.release(); },
-    reset: () => rig.resetOffsets(),
+    start(onContinue) {
+      document.documentElement.classList.add('live');
+      tourUi.begin(onContinue);
+      if (!q.mobile) light.preload();
+    },
+    escape() {
+      if (!panel.hidden) { setPanel(false); return true; }
+      if (interior?.inside) { interior.exit(); return true; }
+      return false;
+    },
+    leave,
     pause() { loopEnabled = false; renderer.setAnimationLoop(null); },
-    resume() { if (!loopEnabled) start(); },
+    resume() { session++; if (!loopEnabled) start(); },
     async reveal(url, ms, onStart) {
       const run = ++revealRun; // a newer call (exit, then enter again) takes over the pass
       const plate = await loadPlate(url);

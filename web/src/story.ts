@@ -32,6 +32,12 @@ export interface Story {
   update(progress: number): void;
   /** Hide the whole layer (used while the user is inside an office). Also stops the presenter and the shortcuts. */
   setHidden(v: boolean): void;
+  /** Stop the guided tour. */
+  stop(): void;
+  /** Scroll to a stop, counted from 0 (out-of-range values are clamped). */
+  go(i: number): void;
+  /** The stop nearest the current scroll position. */
+  readonly stopIndex: number;
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -316,5 +322,10 @@ export function installStory(deps: StoryDeps): Story {
     }
   }
 
-  return { update, setHidden };
+  return {
+    update, setHidden,
+    stop: stopPresenter,
+    go: (i) => goToStop(Math.max(0, Math.min(STOP_COUNT - 1, i))),
+    get stopIndex() { return Math.round(p * (STOP_COUNT - 1)); },
+  };
 }

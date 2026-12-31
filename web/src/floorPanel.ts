@@ -93,7 +93,7 @@ export function createFloorPanel(h: FloorPanelHandlers): FloorPanel {
   for (const b of [close, down, up, enter]) b.addEventListener('click', onClick);
   // keyboard: Escape closes the panel from anywhere except inside the walkthrough (handled there)
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !root.hidden) { h.onClose(); }
+    if (e.key === 'Escape' && !root.hidden) { e.preventDefault(); h.onClose(); }
   };
   addEventListener('keydown', onKey);
 
