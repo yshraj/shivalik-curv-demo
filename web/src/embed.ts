@@ -14,6 +14,8 @@ export interface CurvEmbed {
   ready: Promise<void>;
   /** Real start-up progress, 0..1. */
   progress(): number;
+  /** What start-up is doing now. */
+  stage(): string;
   /** The reveal is over: allow scrolling, show the controls. */
   start(): void;
   /** Closes the innermost open layer (panel, office walk, guided tour). False when there is nothing left to close. */

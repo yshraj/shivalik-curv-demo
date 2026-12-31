@@ -58,6 +58,9 @@ export class Loader {
   private resolveFinish: (() => void) | null = null;
   private tAttempt = 0;
 
+  /** What is being worked on now, in words. */
+  get stage(): string { return this.label; }
+
   /** Start (or restart) an attempt. Restores every piece of loader state, including the veil. */
   begin(): number {
     this.attempt++;

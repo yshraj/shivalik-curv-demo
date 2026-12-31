@@ -60,6 +60,11 @@ export function setBakeLight(sunY: number, night: number): void {
 }
 
 let loaded = false;
+let settleAtlas: () => void = () => {};
+const atlas = new Promise<void>((r) => { settleAtlas = r; });
+/** Resolves once the atlas has arrived or failed. A stalled download gives up after a few seconds. */
+export const bakeReady = (ms = 6000): Promise<unknown> =>
+  loaded ? Promise.race([atlas, new Promise((r) => setTimeout(r, ms))]) : Promise.resolve();
 function loadAtlases(): void {
   if (loaded) return;
   loaded = true;
@@ -74,7 +79,7 @@ function loadAtlases(): void {
     t.needsUpdate = true;
     return t;
   };
-  loader.load(`${BASE}models/curv_lm_b.webp`, (t) => { uLmB.value = setup(t); }, undefined, () => console.warn('bake: atlas B missing, lighting unbaked'));
+  loader.load(`${BASE}models/curv_lm_b.webp`, (t) => { uLmB.value = setup(t); settleAtlas(); }, undefined, () => { console.warn('bake: atlas B missing, lighting unbaked'); settleAtlas(); });
 }
 
 const COMMON_VERT = 'attribute vec2 uv1;\nvarying vec2 vBkUv;';

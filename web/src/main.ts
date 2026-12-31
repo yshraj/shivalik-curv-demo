@@ -17,6 +17,7 @@ import { detectQuality, TOWER } from './config';
 import { TOD_COUNT } from './tod';
 import { createLighting } from './lighting';
 import { loadTower, warmDecoder, type Tower } from './tower';
+import { bakeReady } from './bake';
 import { Loader, type Track } from './loader';
 import { mark, span, timings } from './perf';
 import { CameraRig } from './rig';
@@ -129,11 +130,11 @@ let cityMap: Texture | null = null, cityFor = -1, cityMix = 0;
 function updateReflection(dt: number) {
   const envRT = light.envRT;
   if (!tower || !envRT || !fx('probe')) return;
-  if (probe && ctx && !todMoving && !scrubbing && !envDirty && cityFor !== todCur && !renderer.shadowMap.needsUpdate) {
+  if (probe && ctx && !scrubbing && !envDirty && cityFor !== todCur && !renderer.shadowMap.needsUpdate) {
     cityMap = probe.capture(scene, tower.group, sky.mesh);
     cityFor = todCur;
   }
-  const want = cityMap && cityFor === todCur && !todMoving ? 1 : 0;
+  const want = cityMap && cityFor === todCur ? 1 : 0;
   // reduced motion and captures switch at once
   cityMix = reduce || capture ? want : Math.min(1, Math.max(0, cityMix + (want ? dt : -dt) / 0.5));
   tower.setReflection(envRT.texture, cityMap, cityMix, st.envInt * st.glassEnv);
@@ -241,8 +242,7 @@ let storyHidden = false;
 // Story scrubber: a continuous time-of-day drag. applyTod (shadow map and env invalidation) is throttled to 10 Hz.
 let scrubbing = false, scrubPending = -1, lastScrubApply = 0;
 function setTodScalar(t: number, final: boolean) {
-  todMoving = false;
-  todCur = todFrom = todTo = t;
+  todCur = t;
   scrubbing = !final;
   const n = Math.round(t);
   todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === n)));
@@ -271,18 +271,52 @@ function applyTod(t: number) {
 const todEl = $('tod');
 const pill = $('pill');
 const todBtns = Array.from(todEl.querySelectorAll<HTMLButtonElement>('button'));
-let todCur = 0, todFrom = 0, todTo = 0, todStart = 0, todDur = 3.2, todMoving = false;
+let todCur = 0;
 function placePill(i: number) {
   const b = todBtns[i];
   pill.style.width = `${b.offsetWidth}px`;
   pill.style.transform = `translateX(${b.offsetLeft - 3}px)`;
 }
+/**
+ * A change of light is a dissolve from a still of the old light to the finished new one. Animating the
+ * values instead showed hard steps: the sky map, the theme and the shadows cannot be interpolated.
+ */
+let dissolveEl: HTMLCanvasElement | null = null;
+let dissolveRun = 0;
 function setTod(i: number) {
   todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === i)));
   placePill(i);
-  todFrom = todCur; todTo = i; todStart = performance.now() / 1000; todMoving = true;
-  todDur = reduce ? 0.3 : 0.6 + Math.abs(i - todCur) * 0.2;
   diag.todTarget = i;
+  if (i === todCur) return;
+  const run = ++dissolveRun;
+  let still: HTMLCanvasElement | null = null;
+  if (loopEnabled && !reduce && !capture) {
+    still = document.createElement('canvas');
+    still.width = canvas.width; still.height = canvas.height;
+    composer.render(); // the drawing buffer is only readable in the task that drew it
+    const g = still.getContext('2d')!;
+    g.drawImage(canvas, 0, 0);
+    if (dissolveEl) { g.globalAlpha = Number(getComputedStyle(dissolveEl).opacity); g.drawImage(dissolveEl, 0, 0, still.width, still.height); }
+    still.className = 'tod-still';
+    still.setAttribute('aria-hidden', 'true');
+    canvas.after(still);
+  }
+  dissolveEl?.remove();
+  dissolveEl = still;
+  todCur = i;
+  applyTod(i);
+  if (!still) return;
+  const t0 = performance.now();
+  const fade = () => {
+    if (run !== dissolveRun) return;
+    // hold the still until the new sky is in place (or has had long enough)
+    if ((envDirty || !light.envFor(i)) && performance.now() - t0 < 4000) { requestAnimationFrame(fade); return; }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      still.style.opacity = '0';
+      setTimeout(() => { still.remove(); if (dissolveEl === still) dissolveEl = null; }, 1300);
+    }));
+  };
+  requestAnimationFrame(fade);
 }
 todBtns.forEach((b, i) => b.addEventListener('click', () => setTod(i)));
 todEl.addEventListener('keydown', (e) => {
@@ -511,6 +545,7 @@ async function run() {
     })();
     cityPart.catch(() => {});
     await Promise.all([towerPart, cityPart]);
+    await bakeReady(); // an unbaked first frame would visibly change when the atlas lands
     if (loader.attempt !== at) return;
     diag.phase = 'environment';
     // Finish rendering set-up while the label says so, then do the one blocking step (post-processing shaders).
@@ -578,18 +613,11 @@ function tick(now: number) {
   clock += dt;
   frames++;
 
-  if (todMoving) {
-    const k = Math.min(1, (now / 1000 - todStart) / todDur);
-    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-    todCur = todFrom + (todTo - todFrom) * e;
-    applyTod(todCur);
-    if (k >= 1) { todMoving = false; todCur = todTo; }
-  }
   if (scrubPending >= 0 && now - lastScrubApply > 100) { applyTod(scrubPending); lastScrubApply = now; scrubPending = -1; }
-  if (envDirty && (scrubbing ? now - lastEnv > 100 : (now - lastEnv > (q.mobile ? 260 : 130) || !todMoving))) {
+  if (envDirty && (!scrubbing || now - lastEnv > 100)) {
     // Use HDRI-based IBL when available, fall back to procedural sky. During a change of light the
     // sky is swapped once, at the midpoint, not at every preset passed on the way.
-    light.updateHdriEnv(todMoving ? (now / 1000 - todStart < todDur / 2 ? todFrom : todTo) : todCur); envDirty = false; lastEnv = now;
+    light.updateHdriEnv(todCur); envDirty = false; lastEnv = now;
   }
 
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
@@ -632,16 +660,11 @@ function tick(now: number) {
     shaftPass.uniforms.uStr.value = facing * (0.02 + 0.13 * (1 - Math.min(1, Math.max(0, (sunDir.y - 0.12) / 0.5)))) * (1 - st.night) * (sunDir.y > -0.02 ? 1 : 0);
     shaftPass.enabled = shaftPass.uniforms.uStr.value > 0.002;
   }
-  composer.render();
-
   emaDt += (dt - emaDt) * 0.05;
-  diag.fps = Math.round(1 / emaDt);
-  diag.camera = [camera.position.x, camera.position.y, camera.position.z];
-  { diag.drawCalls = renderer.info.render.calls; diag.triangles = renderer.info.render.triangles; }
-
   // M3: Quality controller - graceful degradation under sustained load
   // Disabled in capture mode to ensure consistent screenshot quality
-  if (!capture) {
+  // Not during start-up or the reveal, whose compile spikes say nothing about steady state.
+  if (!capture && diag.phase === 'ready' && !revealPass?.enabled) {
     // Detect sustained low/high FPS
     if (emaDt > 1 / 38) { slow++; fast = 0; } else if (emaDt < 1 / 56) { fast++; slow = 0; } else { slow = fast = 0; }
 
@@ -690,6 +713,11 @@ function tick(now: number) {
       diag.qualityLevel = qualityLevel;
     }
   }
+
+  composer.render();
+  diag.fps = Math.round(1 / emaDt);
+  diag.camera = [camera.position.x, camera.position.y, camera.position.z];
+  { diag.drawCalls = renderer.info.render.calls; diag.triangles = renderer.info.render.triangles; }
 }
 
 function setDpr(v: number) {
@@ -699,7 +727,7 @@ function setDpr(v: number) {
   diag.dpr = renderer.getPixelRatio();
 }
 
-function start() { loopEnabled = true; last = performance.now(); renderer.setAnimationLoop(tick); }
+function start() { loopEnabled = true; last = performance.now(); emaDt = 1 / 60; slow = fast = 0; renderer.setAnimationLoop(tick); }
 
 /**
  * Audit hooks. `?tod=0..3` opens at a time of day (deep links and captures).
@@ -711,7 +739,7 @@ let trafficPaused = false;
 {
   const t0 = Number(params.get('tod'));
   if (params.has('tod') && Number.isInteger(t0) && t0 >= 0 && t0 < TOD_COUNT) {
-    todCur = todFrom = todTo = t0;
+    todCur = t0;
     todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === t0)));
     diag.todTarget = t0;
     applyTod(t0);
@@ -723,7 +751,7 @@ let trafficPaused = false;
       setFreeCam(p: [number, number, number], t: [number, number, number], fov = 40) { freeCam = { p, t, fov }; },
       clearFreeCam() { freeCam = null; },
       setTraffic(paused: boolean) { trafficPaused = paused; },
-      setTodInstant(t: number) { todMoving = false; todCur = todFrom = todTo = t; applyTod(t); },
+      setTodInstant(t: number) { todCur = t; applyTod(t); },
       get context() { return ctx; },
       validate() { return ctx?.validation() ?? null; },
       cars() { return ctx?.carSnapshot() ?? []; },
@@ -738,17 +766,18 @@ document.addEventListener('visibilitychange', () => {
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.setAnimationLoop(null); fatal('Graphics context was lost. Reload to continue.'); });
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 
-placePill(todTo);
+placePill(todCur);
 // Story layer (captions, rail, ?stop=, ?present=1, scrubber). Hidden while the user is inside an office.
 const story = fx('story') ? installStory({ rig, setTod, setTodScalar, getTod: () => todCur, reduced: reduce }) : null;
 if (embedded) {
-  const ready = boot().then(settle);
+  let settled = false;
+  const ready = boot().then(settle).then(() => { settled = true; });
   ready.catch(() => {});
   let revealRun = 0;
   let session = 0; // bumped by every resume, so a leave that is still settling does not pause a new visit
   const tourUi = installTourUi({ q, story, canvas });
   const jumpTod = (i: number) => {
-    todMoving = false; scrubbing = false; todCur = todFrom = todTo = i;
+    dissolveEl?.remove(); dissolveRun++; scrubbing = false; todCur = i;
     todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === i)));
     diag.todTarget = i;
     applyTod(i);
@@ -774,7 +803,9 @@ if (embedded) {
   }
   (window as unknown as { curvEmbed: CurvEmbed }).curvEmbed = {
     ready,
-    progress: () => loader.actual,
+    // start-up is most of the wait, settling (reflections, sky) is the rest
+    progress: () => loader.actual * 0.92 + (settled ? 0.08 : 0),
+    stage: () => (loader.state === 'ready' && !settled ? 'Setting the light' : loader.stage),
     start() {
       document.documentElement.classList.add('live');
       tourUi.begin();
@@ -795,6 +826,9 @@ if (embedded) {
       const u = revealPass!.uniforms;
       u.tPlate.value = plate;
       u.uP.value = 0;
+      // framed before the first frame shows it, or the plate jumps on screen
+      u.uAspect.value = camera.aspect;
+      coverScale(plate, camera.aspect, u.uCover.value as Vector2);
       revealPass!.enabled = true;
       rig.resetOffsets(); rig.snap();
       if (!loopEnabled) start();

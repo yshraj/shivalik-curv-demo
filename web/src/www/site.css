@@ -57,10 +57,21 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
 .ghost { min-height: 44px; padding: 0 16px; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
 .dust { z-index: 5; pointer-events: none; }
 .skip { position: absolute; z-index: 6; right: 16px; top: max(16px, env(safe-area-inset-top)); min-height: 44px; padding: 0 18px; border-radius: 9999px; background: rgba(10,10,10,.62); font-size: 13px; }
-.loading, .problem { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 28px; border-radius: 16px; background: rgba(10,10,10,.78); font-size: 14px; text-align: center; width: min(320px, calc(100% - 48px)); }
-.loading svg { rotate: -90deg; fill: none; stroke-width: 2; }
-.loading circle { stroke: rgba(255,255,255,.2); }
-.loading #ring { stroke: #fff; stroke-dasharray: 119.4; stroke-dashoffset: 119.4; transition: stroke-dashoffset .25s linear; }
+.problem { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 28px; border-radius: 16px; background: rgba(10,10,10,.78); font-size: 14px; text-align: center; width: min(320px, calc(100% - 48px)); }
+/* Full-stage loading view. It waits a beat before appearing, so an instant return never flashes it. */
+.loading { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: radial-gradient(ellipse 70% 60% at 50% 40%, #15171c 0%, #08090b 75%); transition: opacity .5s .2s, visibility 0s .2s; }
+.loading[hidden] { display: flex !important; opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
+.loading .plates { width: auto; height: min(42svh, 320px); overflow: visible; fill: none; stroke: #fff; }
+.loading .plates path { vector-effect: non-scaling-stroke; stroke-width: 1; opacity: .13; transition: opacity .5s ease-out; }
+.loading .plates path.on { opacity: .92; }
+.loading .brand { margin: 10px 0 0; font-size: 13px; font-weight: 300; letter-spacing: .42em; padding-left: .42em; text-transform: uppercase; }
+.loading .brand b { font-weight: 600; }
+.loading .rule { width: min(240px, 60%); height: 1px; background: rgba(255,255,255,.16); overflow: hidden; }
+.loading .rule i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s ease-out; }
+.loading #loading-text { margin: 0; min-height: 1.4em; font-size: 12px; letter-spacing: .04em; color: rgba(255,255,255,.66); }
+.loading .ghost { margin-top: 6px; }
+@media (max-height: 520px) { .loading .plates { display: none; } }
+@media (prefers-reduced-motion: reduce) { .loading .plates path, .loading .rule i { transition: none; } }
 .controls { position: absolute; z-index: 6; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); }
 .controls .exit { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9999px; background: rgba(255,255,255,.9); color: var(--ink); font-size: 24px; font-weight: 300; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.22); }
 .controls .exit:hover { background: #eee; }

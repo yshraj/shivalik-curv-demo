@@ -29,7 +29,7 @@
   all: unset; box-sizing: border-box; flex: none; width: 40px; height: 44px; display: grid; place-items: center;
   border-radius: 10px; font-size: 22px; cursor: pointer;
 }
-.navbar button.nv:hover { background: var(--line); }
+@media (hover: hover) { .navbar button.nv:not(:disabled):hover { background: var(--line); } }
 .navbar button.nv:disabled { opacity: .28; cursor: default; background: none; }
 .navbar button.nv:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .nv-mid { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; }

@@ -128,3 +128,5 @@ body.revealed #gl { transform: none; }
   #gl { transform: none; transition: none; }
   #pill, #hint { transition-duration: .01s; }
 }
+/* the old light, fading out over the new */
+.tod-still { position: fixed; inset: 0; width: 100%; height: 100dvh; pointer-events: none; transition: opacity 1.2s ease-in-out; }

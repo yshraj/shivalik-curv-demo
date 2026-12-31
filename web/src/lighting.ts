@@ -121,6 +121,8 @@ export function createLighting(renderer: WebGLRenderer, scene: Scene, q: Quality
     get envRT() { return envRT; },
     /** True once the HDRI (where this tier uses one) has been applied or has failed. */
     hdriReady: () => !hdriManager || lastHdriTod >= 0,
+    /** True once the sky for preset `i` is the one in use. */
+    envFor: (i: number) => !hdriManager || lastHdriTod === i,
     rebuildEnv() {
       rebuildProceduralEnv();
     },

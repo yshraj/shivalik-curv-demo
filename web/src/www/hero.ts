@@ -8,6 +8,7 @@
  */
 import type { CurvEmbed } from '../embed';
 import { dissolve } from './dust';
+import { plates } from './plates';
 
 type State = 'film' | 'held' | 'loading' | 'revealing' | 'live';
 
@@ -18,7 +19,14 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
   const root = $('hero'), stage = $('stage'), film = $<HTMLVideoElement>('film');
   const copy = $('copy'), dust = $<HTMLCanvasElement>('dust');
   const enter = $<HTMLButtonElement>('enter'), skip = $('skip');
-  const loading = $('loading'), ring = $<SVGCircleElement>('ring');
+  const loading = $('loading'), rule = $('rule'), fill = $('fill'), stageText = $('loading-text');
+  const floors = plates($<SVGSVGElement>('plates'));
+  const paint = (v: number, label = 'Opening') => {
+    floors(v);
+    fill.style.transform = `scaleX(${v})`;
+    rule.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+    if (stageText.textContent !== label) stageText.textContent = label;
+  };
   const problem = $('problem'), controls = $('controls'), osm = $('osm');
   const portrait = matchMedia('(max-aspect-ratio: 619/1000)');
   // whichever plate the browser picked for the still, so the reveal paints over the same pixels
@@ -113,7 +121,7 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
         const api = (f.contentWindow as (Window & { curvEmbed?: CurvEmbed }) | null)?.curvEmbed;
         if (api) {
           clearInterval(wait);
-          poll = window.setInterval(() => { ring.style.strokeDashoffset = String(119.4 * (1 - Math.min(1, api.progress()))); }, 120);
+          poll = window.setInterval(() => paint(Math.min(1, api.progress()), api.stage()), 120);
           f.contentWindow!.addEventListener('keydown', onKey);
           f.contentDocument!.getElementById('gl')?.addEventListener('webglcontextlost', () => {
             // Lost while the visitor is reading the page: say nothing, rebuild on the next entry.
@@ -137,7 +145,7 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
     if (!document.createElement('canvas').getContext('webgl2')) return fail('This browser cannot show 3D graphics (WebGL 2 is unavailable).');
     const mine = ++attempt;
     scrollTo({ top: root.offsetTop, behavior: 'auto' });
-    ring.style.strokeDashoffset = '119.4';
+    paint(app ? 1 : 0, app ? 'Returning' : 'Opening');
     to('loading');
     $('cancel').focus({ preventScroll: true });
     try {
@@ -149,6 +157,7 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
       }
       if (mine !== attempt) return;
       clearInterval(poll);
+      paint(1, 'Ready');
       to('revealing');
       if (!reduceMotion) {
         root.classList.add('dusting');
