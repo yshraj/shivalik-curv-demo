@@ -19,7 +19,8 @@ case ${1:-film} in
   film)
     for shape in wide portrait; do
       dir="$ROOT/final_$shape"
-      x264 "$dir" "hue=s=0" 22 "$OUT/hero-$shape.mp4"
+      crf=22; [ $shape = portrait ] && crf=26 # phones: fewer bytes over mobile data
+      x264 "$dir" "hue=s=0" $crf "$OUT/hero-$shape.mp4"
       jpg "$dir/f0001.png" "hue=s=0" 4 "$OUT/first-$shape.jpg"
       jpg "$dir/f0300.png" "hue=s=0" 3 "$OUT/plate-$shape.jpg"
     done ;;
