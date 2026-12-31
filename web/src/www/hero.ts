@@ -13,7 +13,7 @@ type State = 'film' | 'held' | 'loading' | 'revealing' | 'live';
 
 const BOOT_TIMEOUT = 60_000;
 
-export function hero(reduceMotion: boolean) {
+export function hero(reduceMotion: boolean, onState: (state: State) => void) {
   const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
   const root = $('hero'), stage = $('stage'), film = $<HTMLVideoElement>('film');
   const copy = $('copy'), dust = $<HTMLCanvasElement>('dust');
@@ -21,7 +21,8 @@ export function hero(reduceMotion: boolean) {
   const loading = $('loading'), ring = $<SVGCircleElement>('ring');
   const problem = $('problem'), controls = $('controls'), osm = $('osm');
   const portrait = matchMedia('(max-aspect-ratio: 619/1000)');
-  const plate = () => `./media/plate-${portrait.matches ? 'portrait' : 'wide'}.jpg`;
+  // whichever plate the browser picked for the still, so the reveal paints over the same pixels
+  const plate = () => $<HTMLImageElement>('still').querySelector('img')!.currentSrc;
 
   let state: State = 'held';
   let frame: HTMLIFrameElement | null = null;
@@ -44,6 +45,7 @@ export function hero(reduceMotion: boolean) {
     osm.hidden = next !== 'revealing' && next !== 'live';
     document.body.classList.toggle('locked', next === 'loading' || next === 'revealing' || next === 'live');
     if (frame) frame.inert = next !== 'live'; // a hidden or paused view must not take focus
+    onState(next);
   };
 
   // ---------------------------------------------------------------- film
@@ -60,7 +62,9 @@ export function hero(reduceMotion: boolean) {
     if (reduceMotion || save || scrollY > innerHeight * 0.5) return to('held');
     const shape = portrait.matches ? 'portrait' : 'wide';
     film.poster = `./media/first-${shape}.jpg`;
-    film.src = `./media/hero-${shape}.mp4`;
+    // the 4K film only where the screen can show it
+    const uhd = shape === 'wide' && Math.max(innerWidth, innerHeight * (1920 / 818)) * devicePixelRatio > 2560;
+    film.src = `./media/hero-${shape}${uhd ? '-4k' : ''}.mp4`;
     film.classList.add('on');
     film.addEventListener('ended', endFilm, { once: true });
     film.addEventListener('error', endFilm, { once: true });

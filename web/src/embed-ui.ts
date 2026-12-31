@@ -9,7 +9,7 @@ import { STOP_COUNT } from './presenter';
 import type { Story } from './story';
 
 const SEEN = 'curv:tour-hints';
-type Hint = 'scroll' | 'drag' | 'light';
+type Hint = 'scroll' | 'drag' | 'light' | 'floor' | 'zoom' | 'help';
 
 export interface TourUi {
   /** The view is on screen: start hints and take the keyboard. */
@@ -17,7 +17,7 @@ export interface TourUi {
   end(): void;
 }
 
-export function installTourUi(d: { q: Quality; story: Story | null; rig: CameraRig; canvas: HTMLCanvasElement }): TourUi {
+export function installTourUi(d: { q: Quality; story: Story | null; rig: CameraRig; canvas: HTMLCanvasElement; floors: boolean }): TourUi {
   const $ = (id: string) => document.getElementById(id)!;
   const { story, canvas } = d;
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -48,7 +48,15 @@ export function installTourUi(d: { q: Quality; story: Story | null; rig: CameraR
     scroll: touch ? 'Swipe up to travel. Drag sideways to turn.' : 'Scroll to explore',
     drag: 'Drag to look around',
     light: 'Change the light',
+    floor: `${touch ? 'Tap' : 'Click'} a floor to step inside`,
+    zoom: `Hold ${/Mac/.test(navigator.platform) ? '\u2318' : 'Ctrl'} and scroll to zoom`,
+    help: '',
   };
+  // everything at once, for whoever asks
+  text.help = (touch
+    ? ['Swipe up to travel', 'Drag sideways to turn', 'Pinch to zoom', ...(d.floors ? [text.floor] : []), 'Change the light below']
+    : ['Scroll or arrow keys to travel', 'Drag to look around', text.zoom, ...(d.floors ? [text.floor] : []), 'Esc to leave']
+  ).join('\n');
   let seen: Partial<Record<Hint, 1>> = {};
   try { seen = JSON.parse(localStorage.getItem(SEEN) ?? '{}') as typeof seen; } catch { /* private mode */ }
   let current: Hint | null = null, timer = 0, active = false, onContinue = () => {};
@@ -73,9 +81,10 @@ export function installTourUi(d: { q: Quality; story: Story | null; rig: CameraR
 
   next.addEventListener('click', () => onContinue());
   help.addEventListener('click', () => {
-    seen = {};
-    current = null;
-    show('scroll', 8000);
+    const shown = current === 'help';
+    dismiss();
+    delete seen.help;
+    if (!shown) show('help', 9000);
   });
   tour.addEventListener('click', dismiss);
   opts.addEventListener('click', () => { if (current === 'light') dismiss(); });
@@ -91,6 +100,8 @@ export function installTourUi(d: { q: Quality; story: Story | null; rig: CameraR
     // on touch the first hint already covers dragging
     if (stop === 1 && !touch) show('drag', 6000);
     if (stop === 2) show('light', 6000);
+    if (stop === 3 && d.floors) show('floor', 6000);
+    if (stop === 4 && !touch) show('zoom', 6000);
   }, { passive: true });
 
   // Arrow, page, Home and End keys step between stops wherever the focus is, except on a control that uses them.
@@ -112,7 +123,7 @@ export function installTourUi(d: { q: Quality; story: Story | null; rig: CameraR
       onContinue = cont;
       next.hidden = true;
       canvas.focus({ preventScroll: true });
-      show('scroll');
+      show('scroll', touch ? 6000 : 0); // on touch it borrows the caption's place, so it gives it back
     },
     end() {
       active = false;

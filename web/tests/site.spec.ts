@@ -34,7 +34,7 @@ test('page has every section, both legal notices and no disputed claim', async (
   for (const src of await page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('img')].map((i) => i.currentSrc || i.src))) {
     expect((await page.request.get(src)).status(), src).toBe(200);
   }
-  for (const file of ['hero-wide.mp4', 'hero-portrait.mp4', 'first-wide.jpg', 'first-portrait.jpg', 'plate-wide.jpg', 'plate-portrait.jpg']) {
+  for (const file of ['hero-wide.mp4', 'hero-wide-4k.mp4', 'plate-wide-4k.jpg', 'hero-portrait.mp4', 'first-wide.jpg', 'first-portrait.jpg', 'plate-wide.jpg', 'plate-portrait.jpg']) {
     expect((await page.request.head(`/media/${file}`)).status(), file).toBe(200);
   }
   expect(errors).toEqual([]);
@@ -232,6 +232,35 @@ test('a failed load says so and can be retried', async ({ page }) => {
   await page.unroute('**/*.glb');
   await page.locator('#retry').click();
   await live(page);
+});
+
+test('the controls help stays up after it is asked for', async ({ page }) => {
+  await held(page);
+  await enter(page);
+  const hint = inApp(page).locator('#hint');
+  await inApp(page).locator('#help').click();
+  await page.waitForTimeout(2500); // the standalone first-use hint used to take it away after 0.6 s
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText('Drag');
+  await expect(hint).toHaveCSS('opacity', '1');
+});
+
+test('a failed load leaves the assistant and its conversation reachable', async ({ page }) => {
+  await held(page);
+  const orb = page.locator('.chat-orb');
+  const chat = page.getByRole('dialog', { name: 'CURV Assistant' });
+  await orb.click();
+  await chat.getByRole('textbox').fill('Where is it located?');
+  await chat.getByRole('textbox').press('Enter');
+  await expect(chat.locator('.chat-msg.assistant')).toHaveCount(2);
+  await page.route('**/*.glb', (r) => r.abort());
+  await page.locator('#enter').dispatchEvent('click'); // on a phone the sheet covers the button
+  await expect(page.locator('#problem')).toBeVisible({ timeout: 150_000 });
+  await expect(orb).toBeVisible(); // already back while the message is up
+  await page.locator('#dismiss').click();
+  await expect(chat).toBeHidden();
+  await orb.click();
+  await expect(chat.locator('.chat-msg')).toHaveCount(3);
 });
 
 test('reduced motion shows the final frame and never plays the film', async ({ page }) => {

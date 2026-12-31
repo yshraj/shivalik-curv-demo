@@ -1,0 +1,4 @@
+Both recordings are CC0 1.0 from freesound.org, trimmed, faded and level-matched with ffmpeg.
+
+send.mp3: "cartoon pop or drip" by AlaskaRobotics, https://freesound.org/people/AlaskaRobotics/sounds/221091
+receive.mp3: "Water Drop 02.wav" by MATRIXXX_, https://freesound.org/people/MATRIXXX_/sounds/349873

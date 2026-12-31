@@ -25,7 +25,7 @@ html.embed #continue {
   background: #fff; color: #0a0a0a; border-color: #fff; white-space: nowrap;
 }
 html.embed #continue[hidden] { display: none; }
-html.embed #hint { bottom: calc(88px + var(--safe-b)); white-space: nowrap; }
+html.embed #hint { bottom: calc(88px + var(--safe-b)); white-space: pre; text-align: center; line-height: 1.6; }
 /* the guided tour keeps its own stop button on screen */
 html.embed body.presenting #ui { opacity: 1; pointer-events: auto; }
 /* office walk: its Back bar and floor panel sit below the page's Exit button */
@@ -41,16 +41,19 @@ html.embed body:has(#panel:not([hidden])) :is(#continue, #hint) { visibility: hi
 /* upright tablets and phones: captions go below, clear of the crown */
 @media (orientation: portrait) and (max-width: 1024px) {
   html.embed .story-cap { top: auto; bottom: calc(132px + var(--safe-b)); }
-  html.embed :is(#hint, #continue) { bottom: calc(240px + var(--safe-b)); }
+  html.embed #continue { bottom: calc(240px + var(--safe-b)); }
+  /* a hint takes the caption's place, so it never sits on the model */
+  html.embed #hint { bottom: calc(132px + var(--safe-b)); }
+  html.embed body:has(#hint:not([hidden]):not(.out)) .story-cap { opacity: 0; pointer-events: none; }
 }
 @media (max-width: 640px) {
   /* above the page's two-line legal notice */
   html.embed #ui { left: 16px; right: 16px; bottom: calc(84px + var(--safe-b)); justify-content: center; }
-  html.embed .story-cap { bottom: calc(140px + var(--safe-b)); }
+  html.embed :is(.story-cap, #hint) { bottom: calc(140px + var(--safe-b)); }
   html.embed body:has(#panel:not([hidden])) .story-cap { display: none; }
   html.embed .story-rail { top: 50%; right: 4px; transform: translateY(-50%); flex-direction: column; }
   html.embed .dot { width: 32px; height: 32px; }
-  html.embed #hint { white-space: normal; }
+  html.embed #hint { white-space: pre-line; width: max-content; max-width: calc(100% - 32px); }
 }
 @media (max-height: 500px) and (orientation: landscape) {
   html.embed .story-cap { top: 66px; width: 260px; }

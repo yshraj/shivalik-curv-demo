@@ -135,3 +135,63 @@ The website now ships v5. `curv_params.json` holds the v5 values, so the draft n
 
 Still open: the site's hero media was rendered from v4, so the film-to-live alignment does not hold until
 the new hero plates replace it.
+
+## Hero film re-rendered from v5, 2026-12-31 (quality overhaul, phase 3)
+
+This replaces the v4 hero media and the hero rows under "Regenerating media" above.
+
+- Source: `modeling/scripts/mobile/hero_drawing.py`, Cycles, 96 samples, 192 frames at 24 fps.
+  Wide master 3840×1636, portrait master 1440×3512. Both rendered at those sizes, nothing upscaled.
+- Masters are in `deliverables/masters/` (not tracked): `hero-<shape>-master.mp4` (x264 CRF 12, 10-bit,
+  SSIM 0.998 against the frames) plus PNG copies of the first and last frame.
+- The PNG frames were deleted after each master was verified, to save disk space. **Any correction to
+  the film means rendering that shape again.**
+- Web encodes: `sh modeling/scripts/mobile/encode_hero.sh wide` and `... portrait`. The tone curve that
+  lifts the mid-grey studio to the high-key page is applied there; the masters stay ungraded.
+- Wide screens that need more than 2560 device pixels get `hero-wide-4k.mp4` and `plate-wide-4k.jpg`.
+
+```bash
+B=/Applications/Blender.app/Contents/MacOS/Blender
+H=modeling/scripts/mobile/hero_drawing.py
+$B -b -noaudio --factory-startup --python $H -- --out modeling/renders/hero_v5/wide
+$B -b -noaudio --factory-startup --python $H -- --portrait --out modeling/renders/hero_v5/portrait
+```
+
+## Chat assistant, 2026-12-31
+
+`web/src/www/chat/`: an animated orb (2D canvas) and a text chat window on the website.
+
+### Backend
+
+The contract is `docs/frontend-backend-connection.md` in the sibling `shivalik-chatbot` project.
+`http.ts` sends `POST {VITE_CHAT_API_URL}/chat` with `{session_id, message}` and reads `answer`,
+`suggestions` and `session_id`. It does not stream (the API does not). `sources` and `lead_offer`
+are not displayed.
+
+- `VITE_CHAT_API_URL` set at build time: the backend answers. Unset: `mock.ts` answers and the window
+  says the answers are prepared. A failed request shows an error with "Try again"; it never falls back
+  to the mock.
+- Tested on 2026-12-31 against `https://curv-chatbot.refineiq.workers.dev` from `http://localhost:5173`.
+- Before the deployed site can use it: add the site's origin to the backend's `ALLOWED_ORIGINS`, and set
+  `VITE_CHAT_API_URL` in the hosting build. `127.0.0.1` and the preview port 4173 are not allowed origins.
+
+### Walkthrough
+
+`hero.ts` reports each state change to the assistant. From `loading` to `live` the whole assistant is
+hidden and Escape belongs to the walkthrough. On return the orb and the conversation are back, with the
+window closed. A request still in flight completes in the background.
+
+### Invitation, sounds, hints
+
+- `teaser.ts`: once per browser session, 700 ms after the film ends, for 5 s (paused on hover or focus).
+- `sound.ts`: a send and a receive sound (CC0, see `public/media/sfx/credits.txt`), only after the visitor
+  opens the chat, with a remembered mute button. The sounds were chosen by measurement and still need a
+  person to listen to them.
+- `embed-ui.ts`: one short hint per walkthrough stop and a `?` list. The standalone first-use hint
+  (`hint.ts`) is not installed in embed mode, because it shares `#hint` and hid the help.
+
+### Open
+
+- Phone keyboard behaviour and real devices are unverified (browser emulation only).
+- The page says the project is inside GIFT SEZ with tax advantages, while the fact sheet places it in the
+  DTA. This needs the client's answer.

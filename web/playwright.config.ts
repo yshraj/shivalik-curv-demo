@@ -22,6 +22,7 @@ export default defineConfig({
     command: 'npm run build && npm run preview',
     url: 'http://127.0.0.1:4173/walkthrough.html',
     reuseExistingServer: true,
+    env: { VITE_CHAT_API_URL: '' }, // tests run against the built-in mock, whatever .env says
     timeout: 180_000,
   },
   projects: [

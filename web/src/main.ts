@@ -306,7 +306,7 @@ optsBtn.addEventListener('click', () => setPanel(Boolean(panel.hidden)));
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); setPanel(false); optsBtn.focus(); } });
 addEventListener('pointerdown', (e) => { if (!panel.hidden && !$('ui').contains(e.target as Node)) setPanel(false); });
 $('tour').addEventListener('click', () => setPanel(false));
-installHint();
+if (!embedded) installHint(); // inside the website the tour UI owns #hint
 
 const resetBtn = $('reset');
 resetBtn.addEventListener('click', () => {
@@ -746,7 +746,7 @@ if (embedded) {
   ready.catch(() => {});
   let revealRun = 0;
   let session = 0; // bumped by every resume, so a leave that is still settling does not pause a new visit
-  const tourUi = installTourUi({ q, story, rig, canvas });
+  const tourUi = installTourUi({ q, story, rig, canvas, floors: !!interior });
   const jumpTod = (i: number) => {
     todMoving = false; scrubbing = false; todCur = todFrom = todTo = i;
     todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === i)));
