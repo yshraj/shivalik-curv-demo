@@ -6,8 +6,8 @@ Date: 2026-12-31. Branch `feat/curv-website`. Machine: Apple M4 Pro, macOS, Node
 
 | Run | Result |
 |---|---|
-| Full Playwright suite, GPU (`PW_GPU=1`), desktop, tablet and phone projects | 215 passed, 22 skipped |
-| Website tests after the final carousel change | 27 passed |
+| Full Playwright suite, GPU (`PW_GPU=1`), desktop, tablet and phone projects | 221 passed, 22 skipped |
+| of which website tests (`site.spec.ts`) | 33 passed |
 | axe-core, WCAG 2.0/2.1/2.2 A and AA rules, three viewports | No violations detected (automated rules only) |
 | `npm run build` (includes `tsc --noEmit`) | Passes |
 | `npm audit --omit=dev` | 0 vulnerabilities |
@@ -32,6 +32,19 @@ been verified.**
 The film's last frame and the live embedded view were overlaid at 1440×900, 820×1180, 390×844, 844×340
 and 360×915. The tower edges coincide after `CameraRig.plateFit`.
 
+The last film frame and the still under it were also compared in Chromium, at 1440×900 and 390×844. Their
+mean colour differs by 1 level of 255. An earlier encode left a slight cyan cast (chroma V at 127 instead
+of 128); `encode.sh` now forces neutral chroma.
+
+## Comparison with the reference page
+
+Full-page captures at 1440 and 390 px were compared by eye with captures of the original page. Corrected:
+bold italic accents in three headings, white anatomy cards, centred amenity labels, idea-section type size.
+
+Deliberate differences: no navigation or footer; "120 metres" instead of 190; renders from the project
+model instead of developer imagery; no logo, QR code or fact icons; "Enter 3D Walkthrough" instead of
+"Enquire Now"; disclaimer, attribution note and carousel pause control added.
+
 ## Load measurements (production build, local preview server)
 
 | | Desktop, unthrottled | Phone emulation: 4× CPU, 10 Mbit/s, 60 ms |
@@ -48,14 +61,17 @@ Frame rates measured in emulation run on the desktop GPU and say nothing about p
 
 | File | Format | Size |
 |---|---|---|
-| `hero-wide.mp4` | H.264 High 4.1, 1920×818, 30 fps, 10 s, BT.709 | 2.9 MB |
-| `hero-portrait.mp4` | H.264 High 4.1, 720×1756, 30 fps, 10 s, BT.709 | 2.2 MB |
-| `walk.mp4` | H.264 High 4.1, 1920×1080, 30 fps, 20 s, BT.709 | 9.7 MB (downloads only when played) |
+| `hero-wide.mp4` | H.264 High 4.1, 1920×818, 30 fps, 10 s, BT.709 | 2.4 MB |
+| `hero-portrait.mp4` | H.264 High 4.1, 720×1756, 30 fps, 10 s, BT.709 | 2.1 MB |
+| `walk.mp4` | H.264 High 4.1, 1920×1080, 30 fps, 20 s, BT.709 | 9.4 MB (downloads only when played) |
 
 ## Not verified
 
 - No physical phone or tablet was available. Touch feel, thermals, memory pressure, real frame rate,
   iOS autoplay, safe areas and browser-bar resizing are untested on hardware.
+- Real Safari on macOS was not opened.
+- The walkthrough film shows the exterior only, although its original copy says "Step inside the form".
+- Phones load the same tower GLB as desktop. Their savings come from a lighter scene and 512 px textures.
 - No screen reader pass. Automated checks do not replace one.
 - Not deployed. Behaviour on the production host (caching, range requests, compression) is untested.
 - The RERA number, prices, areas and other client claims are unconfirmed. See the implementation log.

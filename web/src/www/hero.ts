@@ -40,6 +40,7 @@ export function hero(reduceMotion: boolean) {
     controls.hidden = next !== 'live';
     osm.hidden = next !== 'revealing' && next !== 'live';
     document.body.classList.toggle('locked', next === 'loading' || next === 'revealing' || next === 'live');
+    if (frame) frame.inert = next !== 'live'; // a hidden or paused view must not take focus
   };
 
   // ---------------------------------------------------------------- film
@@ -72,12 +73,17 @@ export function hero(reduceMotion: boolean) {
 
   // ---------------------------------------------------------------- 3D
 
-  function fail(message: string) {
+  /** Throws the 3D app away; the next entry boots a new one. */
+  function discard() {
     clearInterval(poll);
     attempt++;
     frame?.remove();
     frame = null;
     app = null;
+  }
+
+  function fail(message: string) {
+    discard();
     stage.classList.remove('gone');
     root.classList.remove('dusting');
     to('held');
@@ -90,6 +96,7 @@ export function hero(reduceMotion: boolean) {
     const f = document.createElement('iframe');
     f.title = 'Interactive 3D view of the CURV tower. Drag to look around.';
     f.src = './walkthrough.html?embed=1';
+    f.inert = true;
     root.insertBefore(f, stage);
     frame = f;
     return new Promise((resolve, reject) => {
@@ -101,7 +108,11 @@ export function hero(reduceMotion: boolean) {
           clearInterval(wait);
           poll = window.setInterval(() => { ring.style.strokeDashoffset = String(119.4 * (1 - Math.min(1, api.progress()))); }, 120);
           f.contentWindow!.addEventListener('keydown', onKey);
-          f.contentDocument!.getElementById('gl')?.addEventListener('webglcontextlost', () => fail('The graphics context was lost. Try again to restart the 3D view.'));
+          f.contentDocument!.getElementById('gl')?.addEventListener('webglcontextlost', () => {
+            // Lost while the visitor is reading the page: say nothing, rebuild on the next entry.
+            if (state === 'held') discard();
+            else fail('The graphics context was lost. Try again to restart the 3D view.');
+          });
           api.ready.then(() => resolve(api), reject);
         } else if (performance.now() - t0 > BOOT_TIMEOUT) {
           clearInterval(wait);

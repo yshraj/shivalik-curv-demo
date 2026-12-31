@@ -81,6 +81,25 @@ test('enter, look around, exit and return without reloading the 3D view', async 
   expect(errors).toEqual([]);
 });
 
+test('map attribution is always on the page', async ({ page }) => {
+  await held(page);
+  await expect(page.locator('.cta').getByRole('link', { name: 'OpenStreetMap contributors' })).toBeVisible();
+});
+
+test('a hidden 3D view takes no focus and a lost context is dropped quietly', async ({ page }) => {
+  await held(page);
+  await page.locator('#enter').click();
+  await live(page);
+  await expect(page.locator('iframe')).not.toHaveAttribute('inert');
+  await page.locator('#exit').click();
+  await expect(page.locator('iframe')).toHaveAttribute('inert');
+  await page.frameLocator('iframe').locator('#gl').evaluate((c: HTMLCanvasElement) => c.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext());
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('#problem')).toBeHidden();
+  await page.locator('#enter').click();
+  await live(page);
+});
+
 test('cancelling a load returns to the page', async ({ page }) => {
   await held(page);
   await page.route('**/*.glb', async (r) => { await new Promise((s) => setTimeout(s, 3000)); await r.continue().catch(() => {}); });

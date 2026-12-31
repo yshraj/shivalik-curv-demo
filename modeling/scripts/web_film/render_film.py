@@ -493,9 +493,20 @@ def film(a):
     before = set(bpy.context.scene.objects)
     if a.aspect == "wide":  # on a phone the hero copy sits where the lettering would be
         title_block()
-    # anamorphic lettering only reads from the final viewpoint, so it arrives with it
-    for o in set(bpy.context.scene.objects) - before:
-        show(o, 262)
+    # anamorphic lettering only reads from the final viewpoint, so it is drawn in
+    # there, from the floor tone to full ink, instead of switching on in one frame
+    lettering = set(bpy.context.scene.objects) - before
+    if lettering:
+        ink = bpy.data.materials["ink"].copy()
+        ink.name = "lettering_ink"
+        colour = next(n for n in ink.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"]
+        for frame, tone in ((248, "#e8e8e6"), (268, "#2f3135")):
+            colour.default_value = rgb(tone)
+            colour.keyframe_insert("default_value", frame=frame)
+        for o in lettering:
+            o.data.materials.clear()
+            o.data.materials.append(ink)
+            show(o, 248)
     wire = mat("wire", "#33363b", 0.9, spec=0.0)
     for k, plate in enumerate(plates):
         zk = max((plate.matrix_world @ v.co).z for v in plate.data.vertices)
@@ -698,7 +709,8 @@ def walk(a):
         (7.0, b((112, 8, 140)), b((0, 56, 0)), 48.0),
         (10.0, b((-64, 14, 96)), b((0, 48, 0)), 46.0),
         (13.5, b((-150, 74, -20)), b((0, 74, 0)), 36.0),
-        (16.5, b((-84, 168, -112)), b((0, 100, 0)), 38.0),
+        (15.5, b((-84, 168, -112)), b((0, 100, 0)), 38.0),
+        (17.7, b((176, 132, -154)), b((0, 76, 0)), 36.0),
         (20.0, b((236, 64, 150)), b((0, 58, 0)), 33.0),
     ]
 
