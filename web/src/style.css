@@ -130,3 +130,5 @@ body.revealed #gl { transform: none; }
 }
 /* the old light, fading out over the new */
 .tod-still { position: fixed; inset: 0; width: 100%; height: 100dvh; pointer-events: none; transition: opacity 1.2s ease-in-out; }
+/* standalone page: the bar is too wide to share the bottom row with the notice below this width */
+@media (min-width: 641px) and (max-width: 1200px) { html:not(.embed) #ui { bottom: calc(60px + var(--safe-b)); } }

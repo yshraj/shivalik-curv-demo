@@ -143,7 +143,14 @@ test.describe('the invitation', () => {
   });
   const teaser = (page: Page) => page.locator('.chat-teaser');
 
-  test('appears once, stays clear of the button and the notice, and leaves by itself', async ({ page }) => {
+  test('is not shown on a phone, where it would cover the building', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'phone layout');
+    await page.waitForTimeout(1500);
+    await expect(teaser(page)).toBeHidden();
+  });
+
+  test('appears once, stays clear of the button and the notice, and leaves by itself', async ({ page, isMobile }) => {
+    test.skip(!!isMobile, 'no invitation on a phone');
     await expect(teaser(page)).toBeVisible();
     await expect(teaser(page)).not.toContainText('AI assistant'); // nothing but the mock is behind it here
     const covered = await page.evaluate(() => {
@@ -159,7 +166,8 @@ test.describe('the invitation', () => {
     await expect(teaser(page)).toHaveCount(0);
   });
 
-  test('opens the chat when accepted', async ({ page }) => {
+  test('opens the chat when accepted', async ({ page, isMobile }) => {
+    test.skip(!!isMobile, 'no invitation on a phone');
     await teaser(page).getByRole('button', { name: /Curious about CURV/ }).click();
     await expect(panel(page)).toBeVisible();
     await expect(teaser(page)).toHaveCount(0);

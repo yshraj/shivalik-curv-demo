@@ -172,15 +172,16 @@ test('the scrubber drives fractional TOD values and the nearest name (desktop on
   await expect(page.locator('.scrub-v')).toHaveText('Golden hour');
 });
 
-test('phone portrait: the caption and rail sit in the top band, below the mark and above the disclaimer', async ({ page }) => {
+test('phone portrait: one bottom bar carries the title and dots, above the disclaimer', async ({ page }) => {
   const vw = page.viewportSize()!.width;
   test.skip(vw > 640, 'phone layout only');
   await open(page, '?debug=1&stop=1');
   await page.waitForTimeout(2500);
-  const L = await layout(page);
-  expect(L.caption).not.toBeNull();
-  expect(L.caption!.x).toBeGreaterThanOrEqual(15);
-  expect(L.caption!.x + L.caption!.w).toBeLessThanOrEqual(vw - 15);
-  expect(L.caption!.y + L.caption!.h).toBeLessThan(L.vh * 0.5); // upper area only
-  expect(L.rail!.y + L.rail!.h).toBeLessThan(L.vh * 0.5);
+  await expect(page.locator('.story-cap')).toBeHidden();
+  await expect(page.locator('.nv-title')).toHaveText('Ground plus 31 floors');
+  const bar = (await page.locator('.navbar').boundingBox())!;
+  const note = (await page.locator('#disclaimer').boundingBox())!;
+  expect(bar.x).toBeGreaterThanOrEqual(0);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(vw);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(note.y);
 });

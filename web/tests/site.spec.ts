@@ -78,7 +78,7 @@ test('enter, travel the six stops both ways, exit and return to a fresh first vi
     }
   }
   await lastStop(page);
-  await expect(app.getByRole('button', { name: 'Continue to the site' })).toBeVisible();
+  await expect(app.locator('.dot[data-stop="5"]')).toHaveAttribute('aria-current', 'step');
 
   await app.locator('#opts').click();
   await app.getByRole('radio', { name: 'Night' }).click();
@@ -122,19 +122,34 @@ test('the wheel travels the path, zooms only with Ctrl, and does nothing during 
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
-test('the guided tour runs and can be stopped, or left by Exit', async ({ page, viewport }) => {
-  test.skip((viewport?.width ?? 0) < 1000, 'phones and tablets have no tour');
+test('Start tour moves the camera through five viewpoints, finishes, and can be ended', async ({ page }) => {
   await held(page);
   await enter(page);
-  const tour = inApp(page).locator('#tour');
+  const app = inApp(page);
+  const tour = app.locator('#tour'), title = app.locator('.nv-title'), next = app.locator('.nv-next');
+  const at = async (stop: number) => expect.poll(async () => Math.abs((await diag(page)).prog - stop / 5), { timeout: 60_000 }).toBeLessThan(0.01);
   await tour.click();
-  await expect(tour).toHaveText('Stop tour');
-  await expect.poll(async () => (await diag(page)).prog, { timeout: 60_000 }).toBeGreaterThan(0.05);
+  // the camera leaves at once, it does not sit on the first view
+  await expect.poll(async () => (await diag(page)).prog, { timeout: 3000 }).toBeGreaterThan(0.02);
+  for (let i = 1; i <= 5; i++) {
+    await at(i);
+    await expect(title).toContainText(`${i} / 5`);
+    if (i < 5) await next.click();
+  }
+  await app.locator('.nv-prev').click();
+  await at(4);
+  await next.click();
+  await next.click(); // finish
+  await at(0);
+  await expect(title).toHaveText('Tour complete');
+  await tour.click(); // replay
+  await at(1);
+  await tour.click(); // end
+  await expect(tour).toHaveAttribute('aria-pressed', 'false');
   await page.locator('#exit').click();
   await page.waitForTimeout(1500);
   await enter(page);
-  await expect(tour).toHaveText('Tour');
-  await page.waitForTimeout(2000);
+  await expect(tour).toHaveAttribute('aria-pressed', 'false');
   expect((await diag(page)).y).toBe(0);
 });
 
@@ -170,7 +185,7 @@ test('on a phone the light choices are Day, Dusk and Night, and nothing heavy is
   const app = inApp(page);
   await app.locator('#opts').click();
   await expect(app.getByRole('radio')).toHaveCount(3);
-  await expect(app.locator('#tour')).toBeHidden();
+  await expect(app.locator('#tour')).toBeVisible();
   await app.getByRole('radio', { name: 'Dusk' }).click();
   await expect.poll(async () => (await diag(page)).tod).toBe(2);
 });
@@ -234,15 +249,15 @@ test('a failed load says so and can be retried', async ({ page }) => {
   await live(page);
 });
 
-test('the controls help stays up after it is asked for', async ({ page }) => {
+test('one navigation hint, on the first entry only', async ({ page }) => {
   await held(page);
   await enter(page);
   const hint = inApp(page).locator('#hint');
-  await inApp(page).locator('#help').click();
-  await page.waitForTimeout(2500); // the standalone first-use hint used to take it away after 0.6 s
-  await expect(hint).toBeVisible();
-  await expect(hint).toContainText('Drag');
-  await expect(hint).toHaveCSS('opacity', '1');
+  await expect(hint).toContainText('drag to turn');
+  await page.locator('#exit').click();
+  await page.waitForTimeout(1500);
+  await enter(page);
+  await expect(hint).toBeHidden();
 });
 
 test('a failed load leaves the assistant and its conversation reachable', async ({ page }) => {
