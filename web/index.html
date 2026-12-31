@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shivalik CURV, GIFT City — concept visualization</title>
+<meta name="description" content="Concept visualization of Shivalik CURV, a twisting commercial tower under construction in GIFT City, Gandhinagar, with an interactive 3D walkthrough.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./src/www/site.css">
+<noscript><style>.hero.playing .still { visibility: visible } .hero.playing .hero-copy { opacity: 1; visibility: visible } #enter { display: none }</style></noscript>
+</head>
+<body>
+<main>
+
+<section class="hero playing" id="hero" aria-labelledby="hero-title">
+  <div class="stage" id="stage">
+    <picture class="still" id="still">
+      <source media="(max-aspect-ratio: 619/1000)" srcset="./media/plate-portrait.jpg">
+      <img src="./media/plate-wide.jpg" alt="Shivalik CURV shown as a white architectural model beside its drawings" fetchpriority="high">
+    </picture>
+    <video class="film" id="film" muted playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+  </div>
+  <div class="shade" id="shade"></div>
+
+  <div class="hero-copy wrap" id="copy">
+    <h1 id="hero-title" data-dust><span class="thin">Shivalik</span> <strong>CURV</strong></h1>
+    <p class="tagline" data-dust>India's First Twisted Tower.</p>
+    <ul class="facts">
+      <li data-dust>GIFT City, Gandhinagar</li>
+      <li data-dust>Under Construction</li>
+      <li data-dust>997 TO 15,570 Sqft</li>
+      <li data-dust>Commercial Offices</li>
+      <li data-dust>₹2.38 Cr All Inc</li>
+    </ul>
+    <div class="actions">
+      <button type="button" class="pill" id="enter">Enter 3D Walkthrough</button>
+    </div>
+  </div>
+  <canvas class="dust" id="dust" aria-hidden="true"></canvas>
+
+  <button type="button" class="skip" id="skip" hidden>Skip intro</button>
+
+  <div class="loading" id="loading" role="status" aria-live="polite" hidden>
+    <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle id="ring" cx="22" cy="22" r="19"/></svg>
+    <span id="loading-text">Preparing the 3D walkthrough</span>
+    <button type="button" class="ghost" id="cancel">Cancel</button>
+  </div>
+
+  <div class="problem" id="problem" role="alert" hidden>
+    <p id="problem-text"></p>
+    <button type="button" class="pill" id="retry">Try again</button>
+    <button type="button" class="ghost" id="dismiss">Close</button>
+  </div>
+
+  <div class="controls" id="controls" role="toolbar" aria-label="3D view controls" hidden>
+    <button type="button" id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button type="button" id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button type="button" id="reset" aria-label="Reset view"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></svg></button>
+    <button type="button" id="exit" class="exit">Exit 3D Walkthrough</button>
+  </div>
+  <p class="hint" id="hint" hidden></p>
+
+  <p class="legal" id="legal">
+    <span>Concept visualization by OblivioX. Not an official Shivalik Group portal.</span>
+    <span id="osm" hidden>Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a></span>
+  </p>
+</section>
+
+<section class="idea pad-lg" aria-labelledby="idea-title">
+  <div class="wrap">
+    <p class="eyebrow">The Idea</p>
+    <h2 id="idea-title" class="idea-title">Not designed to fit in.<br><em>Designed to stand apart.</em></h2>
+    <p class="lead">CURV is a response to how cities are evolving — fluid, dynamic, and constantly in motion.<br>A form that breaks away from the expected, while creating spaces that feel effortless to live in.</p>
+  </div>
+</section>
+
+<section class="form" aria-labelledby="form-title">
+  <img src="./media/form.jpg" width="1920" height="900" alt="Rendering of the twisted CURV tower among GIFT City buildings" loading="lazy" decoding="async">
+  <div class="form-copy wrap">
+    <p class="eyebrow">The Form</p>
+    <h2 id="form-title">A 120-metre twist, sculpted against the GIFT City skyline.</h2>
+  </div>
+</section>
+
+<section class="anatomy grey pad" aria-labelledby="anatomy-title">
+  <div class="wrap">
+    <p class="eyebrow">Anatomy of the tower</p>
+    <h2 id="anatomy-title">Engineered down to every degree.</h2>
+    <p class="intro">Each element of CURV is intentional - from the twisted geometry to the column-free floor plates that define how the building lives.</p>
+    <div class="carousel" data-carousel data-label="Anatomy of the tower">
+      <ul class="track cards-anatomy">
+        <li><img src="./media/silhouette.jpg" width="900" height="1200" loading="lazy" alt="The tower silhouette seen from a corner"><p class="label">01 The silhouette</p><h3>120 metres of intentional twist.</h3><p>Each floor rotates on a precise axis, creating a sculpted form that reads differently from every angle of the GIFT City skyline.</p></li>
+        <li><img src="./media/atrium.jpg" width="900" height="1200" loading="lazy" alt="The atrium seen from the roof"><p class="label">02 The atrium</p><h3>A 350-foot vertical void.</h3><p>An atrium that pulls daylight deep into the core, anchoring the lobby with a sense of scale rarely found in commercial architecture.</p></li>
+        <li><img src="./media/floorplate.jpg" width="900" height="1200" loading="lazy" alt="A floor plate seen from above"><p class="label">03 The floor plate</p><h3>Column-free, edge to edge.</h3><p>Open spans engineered for flexibility - workspaces that can be reshaped without ever being constrained by structure.</p></li>
+        <li><img src="./media/facade.jpg" width="900" height="1200" loading="lazy" alt="Close view of the white frame and glazing"><p class="label">04 The facade</p><h3>A skin tuned to light.</h3><p>High-performance glazing that softens the Indian sun, framing uninterrupted views while reducing heat gain across every elevation.</p></li>
+        <li><img src="./media/podium.jpg" width="900" height="1200" loading="lazy" alt="The entrance podium with planting"><p class="label">05 The podium</p><h3>Landscaped, layered, alive.</h3><p>A grounded base of greenery, retail, and shaded gathering, the moment where the tower meets the city.</p></li>
+        <li><img src="./media/core.jpg" width="900" height="1200" loading="lazy" alt="The structural core standing inside the floor plates"><p class="label">06 The core</p><h3>Engineered for movement.</h3><p>High-speed elevators and a structural core calibrated to handle scale, density, and the rhythm of a working tower.</p></li>
+        <li><img src="./media/skyline.jpg" width="900" height="1200" loading="lazy" alt="The tower seen from afar on the GIFT City skyline"><p class="label">07 The skyline</p><h3>A new mark on GIFT City.</h3><p>Seen from afar, CURV reads as a quiet rebellion against the grid, a tower that twists where others stand still.</p></li>
+      </ul>
+    </div>
+    <p class="swipe">SWIPE TO EXPLORE - 7 DETAILS</p>
+  </div>
+</section>
+
+<section class="tour pad" aria-labelledby="tour-title">
+  <div class="wrap">
+    <p class="eyebrow">Walkthrough</p>
+    <h2 id="tour-title">A walk through CURV.</h2>
+    <p class="intro">Step inside the form. A cinematic tour through the tower, its spaces, and the skyline it shapes.</p>
+    <div class="screen">
+      <video id="tour" controls playsinline preload="none" poster="./media/walk-poster.jpg" aria-label="Cinematic film circling the CURV tower. No sound.">
+        <source src="./media/walk.mp4" type="video/mp4">
+      </video>
+    </div>
+  </div>
+</section>
+
+<section class="business offwhite pad" aria-labelledby="business-title">
+  <div class="wrap">
+    <p class="eyebrow">Business, done with intent.</p>
+    <h2 id="business-title">Business, Done Right</h2>
+    <p class="intro">Key features that define the workspace, infrastructure, and opportunity.</p>
+    <div class="carousel" data-carousel data-label="Business features">
+      <ul class="track cards-business">
+        <li><img src="./media/landmark.jpg" width="1280" height="896" loading="lazy" alt="The twisted tower from street level"><div><h3>Twisted Landmark</h3><p>A 120-metre twisted tower that redefines the skyline, engineered with precision and designed for global recognition.</p></div></li>
+        <li><img src="./media/workplace.jpg" width="1280" height="896" loading="lazy" alt="Floors and glazing seen up close"><div><h3>Workplace Design</h3><p>Column-free floor plates, flexible layouts, and intelligent zoning designed for modern enterprise workflows.</p></div></li>
+        <li><img src="./media/global.jpg" width="1280" height="896" loading="lazy" alt="The tower within the GIFT City district"><div><h3>Global Ready</h3><p>Located within GIFT SEZ, offering tax advantages, world-class infrastructure, and direct access to global markets.</p></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="amenities pad" aria-labelledby="amenities-title">
+  <div class="wrap">
+    <p class="eyebrow">Amenities</p>
+    <h2 id="amenities-title">Designed for everyday life.</h2>
+    <p class="intro">A curated set of amenities planned around how the address is actually used, day after day.</p>
+    <ul class="tiles">
+      <li>350 Ft Heighted Atrium</li><li>High-Speed Elevators</li><li>Cafeteria</li><li>Conference Rooms</li>
+      <li>Ample Parking</li><li>24/7 Security</li><li>Power Backup</li><li>Fire Safety</li>
+      <li>Smart Building Systems</li><li>Landscaped Podium</li><li>EV Charging</li><li>Retail Zone</li>
+    </ul>
+  </div>
+</section>
+
+<section class="rera" aria-labelledby="rera-title">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow" id="rera-title">RERA Registration</p>
+      <p class="number">CAA12514</p>
+    </div>
+    <a href="https://gujrera.gujarat.gov.in/" target="_blank" rel="noopener">Verify<span class="sr"> the registration on the GujRERA portal (opens in a new tab)</span></a>
+  </div>
+</section>
+
+<section class="explore pad" aria-labelledby="explore-title">
+  <div class="wrap panel">
+    <p class="eyebrow">You may also explore</p>
+    <h2 id="explore-title">Connected Ecosystem</h2>
+    <p class="intro">Every Shivalik relationship opens new possibilities.</p>
+    <ul>
+      <li><a href="https://shivalikgroup.com/" target="_blank" rel="noopener"><small>Another GIFT City landmark</small>Discover Shivalik Trophy</a></li>
+      <li><a href="https://shivalikgroup.com/" target="_blank" rel="noopener"><small>Need a residence in GIFT?</small>Explore Shivalik Skyview</a></li>
+      <li><a href="https://shivalikgroup.com/" target="_blank" rel="noopener"><small>Browse the full portfolio</small>View All Projects</a></li>
+    </ul>
+  </div>
+</section>
+
+<section class="cta" aria-labelledby="cta-title">
+  <img src="./media/cta.jpg" width="1920" height="900" alt="" loading="lazy" decoding="async">
+  <div class="wrap">
+    <h2 id="cta-title">Ready to Take the Next Step?</h2>
+    <div class="actions">
+      <a class="btn line" href="https://shivalikgroup.com/projects/curv" target="_blank" rel="noopener">Book a Visit</a>
+      <a class="btn solid" href="https://shivalikgroup.com/projects/curv" target="_blank" rel="noopener">Talk to Expert</a>
+    </div>
+    <p class="note">Both buttons open the official Shivalik CURV page. Imagery on this page is rendered from an independent 3D study, not from developer material.</p>
+  </div>
+</section>
+
+</main>
+<noscript><p class="noscript">The film and 3D walkthrough need JavaScript. The project information above does not.</p></noscript>
+<script type="module" src="./src/www/main.ts"></script>
+</body>
+</html>

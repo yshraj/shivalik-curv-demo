@@ -2,7 +2,7 @@
  * PBR texture loading system with quality-tier support.
  * 
  * Uses CC0 textures from AmbientCG/Poly Haven. All textures are preprocessed
- * to 1K WebP for desktop and 512px for mobile (future optimization).
+ * to 1K WebP for desktop, with 512 px copies in <set>/512 for phones.
  */
 import {
   LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping,
@@ -76,7 +76,8 @@ export function createTextureManager(quality: Quality): TextureManager {
   }
 
   async function loadSet(name: string, tileSize: number): Promise<TextureSet> {
-    const dir = `${BASE_PATH}${name}/`;
+    // Phones fetch pre-sized 512 px copies rather than downloading 1K and shrinking it.
+    const dir = `${BASE_PATH}${name}/${texSize <= 512 ? '512/' : ''}`;
     const [color, normal, roughness] = await Promise.all([
       loadTexture(`${dir}color.webp`, true, tileSize),
       loadTexture(`${dir}normal.webp`, false, tileSize),

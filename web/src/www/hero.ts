@@ -1,0 +1,188 @@
+/**
+ * The hero: film, then (on request) the live 3D view painted in over the film's last frame.
+ *
+ *   film -> held -> loading -> revealing -> live -> held
+ *
+ * The 3D app runs in a same-origin iframe (walkthrough.html?embed=1) that is created on first entry and
+ * kept, paused, after exit, so coming back costs nothing and the renderer is never thrown away.
+ */
+import type { CurvEmbed } from '../embed';
+import { dissolve } from './dust';
+
+type State = 'film' | 'held' | 'loading' | 'revealing' | 'live';
+
+const BOOT_TIMEOUT = 60_000;
+
+export function hero(reduceMotion: boolean) {
+  const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
+  const root = $('hero'), stage = $('stage'), film = $<HTMLVideoElement>('film');
+  const copy = $('copy'), dust = $<HTMLCanvasElement>('dust');
+  const enter = $<HTMLButtonElement>('enter'), skip = $('skip');
+  const loading = $('loading'), ring = $<SVGCircleElement>('ring');
+  const problem = $('problem'), controls = $('controls'), hint = $('hint'), osm = $('osm');
+  const portrait = matchMedia('(max-aspect-ratio: 619/1000)');
+  const plate = () => `./media/plate-${portrait.matches ? 'portrait' : 'wide'}.jpg`;
+
+  let state: State = 'held';
+  let frame: HTMLIFrameElement | null = null;
+  let app: CurvEmbed | null = null;
+  let attempt = 0;
+  let poll = 0;
+  let hintTimer = 0;
+
+  const to = (next: State) => {
+    state = next;
+    root.dataset.state = next;
+    root.classList.toggle('playing', next === 'film');
+    root.classList.toggle('entered', next === 'revealing' || next === 'live');
+    skip.hidden = next !== 'film';
+    loading.hidden = next !== 'loading';
+    controls.hidden = next !== 'live';
+    osm.hidden = next !== 'revealing' && next !== 'live';
+    document.body.classList.toggle('locked', next === 'loading' || next === 'revealing' || next === 'live');
+  };
+
+  // ---------------------------------------------------------------- film
+
+  function endFilm() {
+    if (state !== 'film') return;
+    to('held');
+    film.pause();
+    film.classList.remove('on'); // the still underneath is the same frame
+  }
+
+  function playFilm() {
+    const save = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    if (reduceMotion || save || scrollY > innerHeight * 0.5) return to('held');
+    const shape = portrait.matches ? 'portrait' : 'wide';
+    film.poster = `./media/first-${shape}.jpg`;
+    film.src = `./media/hero-${shape}.mp4`;
+    film.classList.add('on');
+    film.addEventListener('ended', endFilm, { once: true });
+    film.addEventListener('error', endFilm, { once: true });
+    to('film');
+    film.play().catch(endFilm); // autoplay refused (low power mode, policy): show the final frame
+    // A stalled connection must never hold the page hostage.
+    setTimeout(() => { if (state === 'film' && film.currentTime === 0) endFilm(); }, 6000);
+  }
+
+  // A different film is needed if the screen changes shape mid-play; the final frame is correct for both.
+  portrait.addEventListener('change', () => endFilm());
+  skip.addEventListener('click', () => { endFilm(); enter.focus({ preventScroll: true }); });
+
+  // ---------------------------------------------------------------- 3D
+
+  function fail(message: string) {
+    clearInterval(poll);
+    attempt++;
+    frame?.remove();
+    frame = null;
+    app = null;
+    stage.classList.remove('gone');
+    root.classList.remove('dusting');
+    to('held');
+    $('problem-text').textContent = message;
+    problem.hidden = false;
+    $('retry').focus();
+  }
+
+  function boot(): Promise<CurvEmbed> {
+    const f = document.createElement('iframe');
+    f.title = 'Interactive 3D view of the CURV tower. Drag to look around.';
+    f.src = './walkthrough.html?embed=1';
+    root.insertBefore(f, stage);
+    frame = f;
+    return new Promise((resolve, reject) => {
+      const t0 = performance.now();
+      const wait = window.setInterval(() => {
+        if (frame !== f) return clearInterval(wait);
+        const api = (f.contentWindow as (Window & { curvEmbed?: CurvEmbed }) | null)?.curvEmbed;
+        if (api) {
+          clearInterval(wait);
+          poll = window.setInterval(() => { ring.style.strokeDashoffset = String(119.4 * (1 - Math.min(1, api.progress()))); }, 120);
+          f.contentWindow!.addEventListener('keydown', onKey);
+          f.contentDocument!.getElementById('gl')?.addEventListener('webglcontextlost', () => fail('The graphics context was lost. Try again to restart the 3D view.'));
+          api.ready.then(() => resolve(api), reject);
+        } else if (performance.now() - t0 > BOOT_TIMEOUT) {
+          clearInterval(wait);
+          reject(new Error('timeout'));
+        }
+      }, 60);
+      setTimeout(() => { if (frame === f && !app) reject(new Error('timeout')); }, BOOT_TIMEOUT);
+    });
+  }
+
+  async function enter3d() {
+    if (state !== 'held' && state !== 'film') return;
+    endFilm();
+    problem.hidden = true;
+    if (!document.createElement('canvas').getContext('webgl2')) return fail('This browser cannot show 3D graphics (WebGL 2 is unavailable).');
+    const mine = ++attempt;
+    scrollTo({ top: root.offsetTop, behavior: 'auto' });
+    ring.style.strokeDashoffset = '119.4';
+    to('loading');
+    $('cancel').focus({ preventScroll: true });
+    try {
+      if (!app) app = await boot();
+      else app.resume();
+      if (mine !== attempt) return;
+      clearInterval(poll);
+      to('revealing');
+      if (!reduceMotion) {
+        root.classList.add('dusting');
+        await dissolve(dust, [...copy.querySelectorAll('[data-dust]')]);
+        if (mine !== attempt) return;
+      }
+      await app.reveal(new URL(plate(), location.href).href, reduceMotion ? 1 : 2400, () => stage.classList.add('gone'));
+      if (mine !== attempt) return;
+      to('live');
+      showHint();
+      $('exit').focus({ preventScroll: true });
+    } catch {
+      if (mine === attempt) fail('The 3D view could not start on this device or connection.');
+    }
+  }
+
+  function showHint() {
+    hint.textContent = matchMedia('(pointer: coarse)').matches ? 'Drag to look around. Pinch to zoom.' : 'Drag to look around. Scroll to zoom. Esc to exit.';
+    hint.hidden = false;
+    hint.classList.remove('faded');
+    clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => hint.classList.add('faded'), 4500);
+  }
+
+  function exit3d() {
+    if (state === 'held' || state === 'film') return;
+    attempt++;
+    clearInterval(poll);
+    // Leaving mid-load discards the half-booted frame; a finished one is kept for the next visit.
+    if (!app) { frame?.remove(); frame = null; }
+    hint.hidden = true;
+    stage.classList.remove('gone');
+    root.classList.remove('dusting');
+    to('held');
+    const paused = app;
+    setTimeout(() => { if (state === 'held') paused?.pause(); }, 600);
+    enter.focus({ preventScroll: true });
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') exit3d();
+  }
+
+  enter.addEventListener('click', enter3d);
+  $('cancel').addEventListener('click', exit3d);
+  $('exit').addEventListener('click', exit3d);
+  $('retry').addEventListener('click', enter3d);
+  $('dismiss').addEventListener('click', () => { problem.hidden = true; enter.focus(); });
+  $('zin').addEventListener('click', () => app?.zoom(0.8));
+  $('zout').addEventListener('click', () => app?.zoom(1.25));
+  $('reset').addEventListener('click', () => app?.reset());
+  addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', () => {
+    if (state === 'live') document.hidden ? app?.pause() : app?.resume();
+    if (state === 'film') document.hidden ? film.pause() : film.play().catch(endFilm);
+  });
+
+  playFilm();
+}

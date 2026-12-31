@@ -1,0 +1,83 @@
+# CURV website: implementation log
+
+Branch `feat/curv-website`. Nothing here has been pushed or deployed.
+
+## What the site is
+
+| Page | Role |
+|---|---|
+| `web/index.html` | Content website. Loads no three.js. |
+| `web/walkthrough.html` | The existing 3D app, unchanged in behaviour when opened directly. |
+| `walkthrough.html?embed=1` | The same app inside the hero, started only when the visitor asks. |
+
+Hero states: `film` → `held` → `loading` → `revealing` → `live` → `held`.
+
+## Decisions that differ from the research plan
+
+| Plan | Built | Why |
+|---|---|---|
+| Extract the viewer into a component | Same-origin iframe | No duplicated bundle, no shared globals or CSS, pause and resume without disposing the renderer. |
+| Plate captured from the live view | Plate is the film's own last frame; the Blender camera reads rig key 0 from `web/src/rig.ts` | Film and plate match exactly. Overlay checks showed the tower edges coincide with the live view. |
+| Depth-based colour spread | Plate reveal: live colour is painted over the plate with a noisy front | No depth pass and no second scene. |
+| Plinth under the model | Endless drawing table with a title strip | Closer to the reference film. |
+
+## Framing contract
+
+The film and plate are shown `object-fit: cover`. In embed mode `CameraRig.plateFit` matches the
+live field of view to that crop, so the tower lines up on any screen shape, including wider than
+2.35:1. Screens narrower than 0.62 (width / height) use the portrait master.
+
+If you change rig key 0, the tower geometry or `PLATE_ASPECT`, render the film again.
+
+## Regenerating media
+
+```bash
+B=/Applications/Blender.app/Contents/MacOS/Blender
+BLEND=modeling/blend/shivalik_curv_v4.blend          # not tracked in git
+S=modeling/scripts/web_film/render_film.py
+R=modeling/renders/web_film                          # not tracked in git
+
+$B -b $BLEND --python $S -- --mode film --aspect wide     --out $R/final_wide     --samples 48
+$B -b $BLEND --python $S -- --mode film --aspect portrait --out $R/final_portrait --samples 48
+$B -b $BLEND --python $S -- --mode stills --out $R/stills --samples 96
+$B -b $BLEND --python $S -- --mode walk   --out $R/walk   --samples 32
+sh modeling/scripts/web_film/encode.sh film
+sh modeling/scripts/web_film/encode.sh stills
+sh modeling/scripts/web_film/encode.sh walk
+```
+
+Film and walk renders skip frames that already exist. Use a new output folder after any change.
+
+The walkthrough film and stills use OpenStreetMap footprints and roads (`web/src/site/site_data.json`)
+and the Poly Haven sky in `modeling/hdri/` (CC0).
+
+## Loading changes
+
+- Sky environment maps reduced from 4096×2048 to 1024×512 (17 MB to 1.2 MB each). Originals are in
+  `modeling/hdri/`. A before and after screenshot of the live view measured 40 dB PSNR.
+- Phones now fetch 512 px PBR textures instead of downloading 1K copies and shrinking them.
+
+## Source of truth for disputed facts
+
+- **Height.** The site says 120 m as a provisional figure. The model top is 121.5 m. The 190 m claim is
+  not published. Confirm from the sanctioned building plan or the GujRERA filing before launch.
+- All tower dimensions come from `modeling/params/curv_params.json` and `research/project_facts.md`.
+
+## Items that need the owner's or client's approval
+
+| Item | What is on the site now | Needed |
+|---|---|---|
+| Height | "120-metre" | Sanctioned figure |
+| "India's First Twisted Tower." | Verbatim from the reference page | Substantiation |
+| "₹2.38 Cr All Inc", "997 TO 15,570 Sqft" | Verbatim from the reference page | Current price and areas |
+| "350-foot" / "350 Ft" atrium | Verbatim; the model's atrium is not a verified figure | Confirmation |
+| RERA number CAA12514 | Shown with a link to the GujRERA home page | Check the number on the portal |
+| Amenities list and feature copy | Verbatim from the reference page | Confirmation |
+| Book a Visit, Talk to Expert | Both open `https://shivalikgroup.com/projects/curv` | Real booking and phone destinations. The reference phone number is not published here. |
+| "You may also explore" | All three open `https://shivalikgroup.com/` | Exact project URLs |
+| Client logo and imagery | None used. All imagery is rendered from our model. | Written permission if wanted |
+| Reference copy reuse | Text follows the reference page | Permission to reuse |
+| Interior walkthrough | Exterior only in the website. The standalone app keeps its interior. | Decide whether to expose it |
+| QR code in the RERA block | Omitted | Verified number first |
+| Search indexing | `noindex` | Remove only with client approval |
+| Deployment | Not done | Permission to push and deploy |
