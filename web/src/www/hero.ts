@@ -159,7 +159,7 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
       if (mine !== attempt) return;
       to('live');
       frame!.focus({ preventScroll: true });
-      app.start(exit3d);
+      app.start();
     } catch {
       if (mine === attempt) fail('The 3D view could not start on this device or connection.');
     }

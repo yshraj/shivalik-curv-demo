@@ -84,9 +84,14 @@ body.revealed #gl { transform: none; }
 #about summary { cursor: pointer; font-size: 12px; color: var(--muted); min-height: 32px; display: flex; align-items: center; border-radius: 6px; }
 #about p { margin: 4px 0 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
 #reset { display: none; }
-#reset.show { display: block; }
+#reset.show { display: block; position: absolute; right: 0; bottom: calc(100% + 8px); }
+/* light and tour live in the bar: no boxes of their own */
+.navbar #opts, .navbar #tour { background: none; border: 0; border-radius: 10px; flex: none; min-height: 44px; min-width: 44px; padding: 0 12px; }
+.navbar #opts { background: none; }
+.navbar #tour { background: var(--ink); color: var(--paper); }
+[data-theme='night'] .navbar #tour { color: #0a0a0a; }
 #hint {
-  position: fixed; z-index: 9; left: 50%; bottom: calc(84px + var(--safe-b)); transform: translateX(-50%); margin: 0;
+  position: fixed; z-index: 9; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); margin: 0;
   width: max-content; max-width: calc(100vw - 40px); padding: 10px 16px; border-radius: 12px; text-align: center;
   font-size: 13px; line-height: 1.45; color: #f7f7f4; background: rgba(12, 15, 22, .72);
   border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);

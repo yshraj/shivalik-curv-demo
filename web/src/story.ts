@@ -32,8 +32,12 @@ export interface Story {
   update(progress: number): void;
   /** Hide the whole layer (used while the user is inside an office). Also stops the presenter and the shortcuts. */
   setHidden(v: boolean): void;
-  /** Stop the guided tour. */
+  /** Stop the guided tour and the presenter. */
   stop(): void;
+  /** Leave the guided tour. False when none was running. */
+  endTour(): boolean;
+  /** Previous (-1) or next (+1) viewpoint. */
+  step(dir: 1 | -1): void;
   /** Scroll to a stop, counted from 0 (out-of-range values are clamped). */
   go(i: number): void;
   /** The stop nearest the current scroll position. */
@@ -46,29 +50,26 @@ export interface Story {
  * Commercial-text rule (loader.spec.ts): no area, price, sales or availability wording.
  * Lean is deliberately not quoted: curv_params.json says neither 7.8 m nor 20-25 m may appear unqualified.
  * ---------------------------------------------------------------------------------------------- */
-export type Chip = 'corroborated' | 'architect-stated' | 'interpreted';
-export interface Caption { title: string; line: string; chip: Chip | null }
+export interface Caption { title: string; line: string }
 
 const ATRIUM_M = TOWER_PARAMS.atrium.height;                // curv_params atrium.height_m = 107.0 (high)
 const TWIST_DEG = Math.round(Math.abs(turnDeg(TOWER_PARAMS.levels))); // total twist, base to crown (interpreted)
 
 export const CAPTIONS: readonly Caption[] = [
   // 0 hero. Location and use (project_facts: verified). The brand mark already shows the name.
-  { title: 'A tower in GIFT City', line: 'Gandhinagar, Gujarat. A concept visualization of an office tower.', chip: null },
+  { title: 'A tower in GIFT City', line: 'Gandhinagar, Gujarat. A concept visualization of an office tower.' },
   // 1 approach. "Ground plus 31 floors" avoids the unresolved 31/32/33 count. Height is the designed range
   //   in published figures (117 to 120 m, project_facts); the model's 121.5 m is a fit and is not shown.
-  { title: 'Ground plus 31 floors', line: 'Designed at about 117 to 120 m tall, per published project figures.', chip: 'corroborated' },
+  { title: 'Ground plus 31 floors', line: 'Designed at about 117 to 120 m tall, per published project figures.' },
   // 2 worm's-eye. Architect-stated: exoskeleton frame around a central service core (project_facts).
-  { title: 'A white exoskeleton', line: 'A perimeter frame wraps the floors, around a central service core.', chip: 'architect-stated' },
+  { title: 'A white exoskeleton', line: 'A perimeter frame wraps the floors, around a central service core.' },
   // 3 west sweep. Twist is the architect's 38 degrees, read as a total; the per-floor reading is impossible.
-  { title: 'A turning form', line: `The floor plates turn about ${TWIST_DEG} degrees in total, base to crown, not per floor.`, chip: 'interpreted' },
+  { title: 'A turning form', line: `The floor plates turn about ${TWIST_DEG} degrees in total, base to crown, not per floor.` },
   // 4 crown. Atrium height (INI text and plans, 107 m); the 170 m massing label is rejected.
-  { title: `A ${ATRIUM_M} m atrium`, line: `The atrium rises ${ATRIUM_M} m from the level 3 green terrace.`, chip: 'architect-stated' },
+  { title: `A ${ATRIUM_M} m atrium`, line: `The atrium rises ${ATRIUM_M} m from the level 3 green terrace.` },
   // 5 aerial. OpenStreetMap credit is on screen; surroundings are partly illustrative.
-  { title: 'In GIFT City', line: 'Roads and plots from OpenStreetMap. Surroundings are partly illustrative.', chip: null },
+  { title: 'In GIFT City', line: 'Roads and plots from OpenStreetMap. Surroundings are partly illustrative.' },
 ];
-
-const CHIP_LABEL: Record<Chip, string> = { corroborated: 'Corroborated', 'architect-stated': 'Architect-stated', interpreted: 'Interpreted' };
 
 /** Qualitative names for the scrubber (keyframes are art-directed, not an ephemeris, so no clock times). */
 const TOD_NAMES = ['Late morning', 'Golden hour', 'Dusk', 'Night'] as const;
@@ -108,7 +109,6 @@ export function installStory(deps: StoryDeps): Story {
     const el = h('div', 'cap');
     el.dataset.stop = String(i);
     el.append(h('p', 'cap-title', c.title), h('p', 'cap-line', c.line));
-    if (c.chip) el.append(h('span', 'cap-chip', CHIP_LABEL[c.chip]));
     return el;
   });
   capWrap.append(...caps);
@@ -161,7 +161,33 @@ export function installStory(deps: StoryDeps): Story {
     scrub.addEventListener('blur', abort);
   }
 
-  root.prepend(capWrap, rail);
+  /* ----- the one bottom bar: previous, title over the stop dots, next, light, tour ----- */
+  const button = (cls: string, text: string, label: string) => {
+    const b = h('button', cls, text);
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    return b;
+  };
+  const bar = h('div', 'navbar');
+  const prevBtn = button('nv nv-prev', '\u2039', 'Previous viewpoint');
+  const nextBtn = button('nv nv-next', '\u203a', 'Next viewpoint');
+  const title = h('p', 'nv-title');
+  title.setAttribute('aria-live', 'polite');
+  const mid = h('div', 'nv-mid');
+  mid.append(title, rail);
+  bar.append(prevBtn, mid, nextBtn);
+  const ui = document.getElementById('ui');
+  const tourBtn = document.getElementById('tour');
+  const opts = document.getElementById('opts');
+  if (ui) {
+    if (opts) bar.append(opts);
+    if (tourBtn) bar.append(tourBtn);
+    ui.append(bar);
+  }
+  prevBtn.addEventListener('click', () => step(-1));
+  nextBtn.addEventListener('click', () => step(1));
+
+  root.prepend(capWrap);
   root.dataset.presenter = 'off';
   document.body.append(root);
 
@@ -173,6 +199,10 @@ export function installStory(deps: StoryDeps): Story {
   let nearDot = -1;
   let lastScrub = '';
   let prevState = presenter.state;
+  /** Guided tour: the viewpoint being shown (1..5), or null when exploring freely. Stop 0 is the view before it. */
+  let tour: number | null = null;
+  let done = false;
+  let tween: { from: number; to: number; t0: number; ms: number } | null = null;
 
   const now = () => performance.now();
   const resetRig = () => deps.rig.resetOffsets();
@@ -193,11 +223,11 @@ export function installStory(deps: StoryDeps): Story {
     if (presenter.state === prevState) return;
     prevState = presenter.state;
     root.dataset.presenter = prevState;
-    document.getElementById('tour')?.setAttribute('aria-pressed', String(prevState !== 'off'));
     setPresenting(prevState === 'playing');
   }
 
   function startPresenter() {
+    endTour();
     resetRig();
     presenter.start(now(), p);
     syncPresenterState();
@@ -209,18 +239,85 @@ export function installStory(deps: StoryDeps): Story {
   function togglePresenter() {
     if (presenter.state === 'off') startPresenter(); else stopPresenter();
   }
-  
+
+  /** The camera follows the page, so travel is an eased scroll driven frame by frame from update(). */
+  function travel(i: number) {
+    resetRig();
+    const to = stopProgress(i);
+    if (reduced) { tween = null; scrollToP(to, 'instant'); return; }
+    tween = { from: p, to, t0: now(), ms: 1400 + 1200 * Math.abs(to - p) };
+  }
 
   function goToStop(i: number) {
     if (hidden) return;
-    presenter.input(now());
-    syncPresenterState();
-    resetRig();
-    scrollToP(stopProgress(i), reduced ? 'auto' : 'smooth');
+    stopPresenter();
+    done = false;
+    if (tour !== null) tour = i > 0 ? i : null;
+    travel(i);
+    paintBar(i);
+  }
+
+  const heading = () => (tween ? Math.round(tween.to * (STOP_COUNT - 1)) : Math.round(p * (STOP_COUNT - 1)));
+
+  function step(dir: 1 | -1) {
+    if (hidden) return;
+    const last = STOP_COUNT - 1;
+    if (tour === null) return goToStop(Math.max(0, Math.min(last, heading() + dir)));
+    if (dir > 0 && tour === last) return finishTour();
+    goToStop(Math.max(1, Math.min(last, tour + dir)));
+  }
+
+  function startTour() {
+    if (hidden) return;
+    stopPresenter();
+    done = false;
+    tour = 1;
+    travel(1);
+    paintBar(1);
+  }
+  function endTour(): boolean {
+    if (tour === null && !done) return false;
+    tour = null;
+    done = false;
+    paintBar(heading());
+    return true;
+  }
+  /** Past the last viewpoint: say so, and fly back to the whole tower. */
+  function finishTour() {
+    tour = null;
+    done = true;
+    travel(0);
+    paintBar(0);
+  }
+
+  let barKey = '';
+  function paintBar(i: number) {
+    const last = STOP_COUNT - 1;
+    const key = `${i}:${tour}:${done}`;
+    if (key === barKey) return;
+    barKey = key;
+    title.textContent = done ? 'Tour complete' : tour !== null ? `${tour} / ${last} \u00b7 ${CAPTIONS[tour].title}` : CAPTIONS[i].title;
+    bar.dataset.tour = tour !== null ? 'on' : done ? 'done' : 'off';
+    prevBtn.disabled = tour !== null ? tour <= 1 : i <= 0;
+    nextBtn.disabled = tour === null && i >= last;
+    const finishing = tour === last;
+    nextBtn.textContent = finishing ? '\u2713' : '\u203a';
+    nextBtn.setAttribute('aria-label', finishing ? 'Finish the tour' : 'Next viewpoint');
+    if (tourBtn) {
+      tourBtn.textContent = tour !== null ? 'End tour' : done ? 'Replay tour' : 'Start tour';
+      tourBtn.dataset.short = tour !== null ? 'End' : done ? 'Replay' : 'Tour';
+      tourBtn.setAttribute('aria-label', tourBtn.textContent);
+      tourBtn.setAttribute('aria-pressed', String(tour !== null));
+    }
   }
 
   /* ----- per-frame ----- */
   function refresh(q: number) {
+    const target = heading();
+    if (tour !== null && !tween && target > 0 && Math.abs(q - stopProgress(target)) <= NEAR) tour = target; // scrolled by hand
+    paintBar(tour ?? target);
+    // captions belong to where the camera is, not to where the page has been sent
+    q = clamp01(deps.rig.prog);
     const near = Math.round(q * (STOP_COUNT - 1));
     const capIdx = Math.abs(q - stopProgress(near)) <= NEAR ? near : -1;
     if (capIdx !== shownCap) {
@@ -255,6 +352,12 @@ export function installStory(deps: StoryDeps): Story {
   function update(progress: number) {
     if (hidden) return;
     p = clamp01(progress);
+    if (tween) {
+      const k = Math.min(1, (now() - tween.t0) / tween.ms);
+      p = tween.from + (tween.to - tween.from) * (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+      scrollToP(p, 'instant');
+      if (k >= 1) tween = null;
+    }
     if (presenter.state !== 'off') {
       applyCmd(presenter.tick(now(), p));
       syncPresenterState();
@@ -265,16 +368,21 @@ export function installStory(deps: StoryDeps): Story {
   function setHidden(v: boolean) {
     hidden = v;
     root.hidden = v;
-    if (v) stopPresenter();
+    if (v) { tween = null; stopPresenter(); }
   }
 
-  document.getElementById('tour')?.addEventListener('click', togglePresenter);
+  tourBtn?.addEventListener('click', () => { if (tour !== null) endTour(); else startTour(); });
 
   /* ----- input: any user input pauses the presenter ----- */
   const pause = () => { presenter.input(now()); syncPresenterState(); };
   const passive = { passive: true } as const;
-  window.addEventListener('wheel', pause, passive);
-  window.addEventListener('touchstart', pause, passive);
+  // a visitor who scrolls or swipes takes over from a journey in progress (not the trackpad's tail after a click)
+  const takeOver = (e: Event) => {
+    if (tween && now() - tween.t0 > 350 && !(e.target as HTMLElement).closest?.('#ui')) tween = null;
+    pause();
+  };
+  window.addEventListener('wheel', takeOver, passive);
+  window.addEventListener('touchstart', takeOver, passive);
   window.addEventListener('pointerdown', pause, passive);
   window.addEventListener('keydown', (e) => {
     if (hidden) return;
@@ -291,10 +399,8 @@ export function installStory(deps: StoryDeps): Story {
     pause();
     if (!bare || isEditable(e.target)) return;
     if (e.key === '[' || e.key === ']') {
-      const cur = shownDot >= 0 ? shownDot : Math.round(p * (STOP_COUNT - 1));
-      const next = Math.max(0, Math.min(STOP_COUNT - 1, cur + (e.key === ']' ? 1 : -1)));
       e.preventDefault();
-      goToStop(next);
+      step(e.key === ']' ? 1 : -1);
     }
   });
 
@@ -324,8 +430,10 @@ export function installStory(deps: StoryDeps): Story {
 
   return {
     update, setHidden,
-    stop: stopPresenter,
+    stop: () => { stopPresenter(); tween = null; endTour(); },
+    endTour,
+    step,
     go: (i) => goToStop(Math.max(0, Math.min(STOP_COUNT - 1, i))),
-    get stopIndex() { return Math.round(p * (STOP_COUNT - 1)); },
+    get stopIndex() { return heading(); },
   };
 }

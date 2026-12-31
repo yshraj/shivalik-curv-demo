@@ -746,7 +746,7 @@ if (embedded) {
   ready.catch(() => {});
   let revealRun = 0;
   let session = 0; // bumped by every resume, so a leave that is still settling does not pause a new visit
-  const tourUi = installTourUi({ q, story, rig, canvas, floors: !!interior });
+  const tourUi = installTourUi({ q, story, canvas });
   const jumpTod = (i: number) => {
     todMoving = false; scrubbing = false; todCur = todFrom = todTo = i;
     todBtns.forEach((b, k) => b.setAttribute('aria-checked', String(k === i)));
@@ -775,15 +775,15 @@ if (embedded) {
   (window as unknown as { curvEmbed: CurvEmbed }).curvEmbed = {
     ready,
     progress: () => loader.actual,
-    start(onContinue) {
+    start() {
       document.documentElement.classList.add('live');
-      tourUi.begin(onContinue);
+      tourUi.begin();
       if (!q.mobile) light.preload();
     },
     escape() {
       if (!panel.hidden) { setPanel(false); return true; }
       if (interior?.inside) { interior.exit(); return true; }
-      return false;
+      return !!story?.endTour();
     },
     leave,
     pause() { loopEnabled = false; renderer.setAnimationLoop(null); },

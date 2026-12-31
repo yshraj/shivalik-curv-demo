@@ -14,9 +14,9 @@ export interface CurvEmbed {
   ready: Promise<void>;
   /** Real start-up progress, 0..1. */
   progress(): number;
-  /** The reveal is over: allow scrolling, show the controls. `onContinue` is the "back to the site" action. */
-  start(onContinue: () => void): void;
-  /** Closes the innermost open layer (panel, office walk). False when there is nothing left to close. */
+  /** The reveal is over: allow scrolling, show the controls. */
+  start(): void;
+  /** Closes the innermost open layer (panel, office walk, guided tour). False when there is nothing left to close. */
   escape(): boolean;
   /** Reset to the first stop in daylight, then pause rendering. */
   leave(): Promise<void>;

@@ -62,11 +62,17 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
 .loading circle { stroke: rgba(255,255,255,.2); }
 .loading #ring { stroke: #fff; stroke-dasharray: 119.4; stroke-dashoffset: 119.4; transition: stroke-dashoffset .25s linear; }
 .controls { position: absolute; z-index: 6; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); }
-.controls .exit { min-height: 44px; padding: 0 20px; border-radius: 9999px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 500; box-shadow: 0 6px 24px rgba(0,0,0,.22); }
+.controls .exit { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9999px; background: rgba(255,255,255,.9); color: var(--ink); font-size: 24px; font-weight: 300; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.22); }
 .controls .exit:hover { background: #eee; }
 .legal { position: absolute; z-index: 6; left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; line-height: 1.4; max-width: calc(100% - 16px); }
 .legal span { background: rgba(10,10,10,.66); padding: 2px 8px; border-radius: 4px; }
 .legal a { color: inherit; }
+/* inside the 3D view the notice and the map credit share one discreet line */
+.hero.full .legal { left: 50%; translate: -50% 0; bottom: max(6px, env(safe-area-inset-bottom)); flex-wrap: nowrap; justify-content: center; gap: 0; width: max-content; font-size: 10px; white-space: nowrap; }
+.hero.full .legal span { background: rgba(10,10,10,.55); border-radius: 0; }
+.hero.full .legal span:first-child { border-radius: 4px 0 0 4px; }
+.hero.full .legal span:last-child { border-radius: 0 4px 4px 0; }
+@media (max-width: 640px) { .hero.full .legal { font-size: 9px; } .hero.full .legal .long { display: none; } }
 
 /* ---------- sections ---------- */
 .idea-title { margin-bottom: 32px; font-size: clamp(28px, 4.6vw, 56px); }

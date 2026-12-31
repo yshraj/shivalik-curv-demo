@@ -16,24 +16,36 @@
 .cap.on { opacity: 1; visibility: visible; transform: none; transition-delay: .25s, .25s, 0s, 0s; }
 .cap-title { margin: 0; font-size: 17px; font-weight: 500; letter-spacing: -.005em; line-height: 1.25; }
 .cap-line { margin: 6px 0 0; font-size: 13px; font-weight: 400; line-height: 1.5; color: var(--muted); transition: color 1.2s; }
-.cap-chip {
-  display: inline-block; margin-top: 9px; padding: 3px 9px 2px; border-radius: 999px; border: 1px solid var(--line);
-  font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
-}
 
-/* ----- six-dot rail (desktop: vertical, right edge) ----- */
-.story-rail { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+/* ----- the bottom bar: previous, title over six dots, next, light, tour ----- */
+.navbar {
+  flex: none;
+  display: flex; align-items: center; gap: 4px; padding: 5px; width: min(560px, 100%); min-height: 56px;
+  border-radius: 16px; background: var(--glass-strong); border: 1px solid var(--line); color: var(--ink);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25); backdrop-filter: blur(18px) saturate(1.25);
+  font-family: 'Inter Variable', 'Inter', system-ui, sans-serif; transition: background 1.2s, color 1.2s;
+}
+.navbar button.nv {
+  all: unset; box-sizing: border-box; flex: none; width: 40px; height: 44px; display: grid; place-items: center;
+  border-radius: 10px; font-size: 22px; cursor: pointer;
+}
+.navbar button.nv:hover { background: var(--line); }
+.navbar button.nv:disabled { opacity: .28; cursor: default; background: none; }
+.navbar button.nv:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.nv-mid { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; }
+.nv-title { margin: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 500; }
+.story-rail { display: flex; }
 .dot {
-  all: unset; box-sizing: border-box; width: 24px; height: 24px; display: grid; place-items: center; cursor: pointer; border-radius: 999px;
+  all: unset; box-sizing: border-box; width: 18px; height: 18px; display: grid; place-items: center; cursor: pointer; border-radius: 999px;
 }
 .dot::before {
-  content: ''; width: 7px; height: 7px; border-radius: 999px; background: var(--ink); opacity: .32;
-  transition: opacity .6s, transform .6s cubic-bezier(.16, 1, .3, 1), background 1.2s;
+  content: ''; width: 6px; height: 6px; border-radius: 999px; background: currentColor; opacity: .3;
+  transition: opacity .4s, transform .4s cubic-bezier(.16, 1, .3, 1);
 }
-.dot[aria-current='step']::before { opacity: .9; transform: scale(1.35); }
+.dot[aria-current='step']::before { opacity: 1; transform: scale(1.35); }
 .dot:hover::before { opacity: .7; }
-.dot:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
-[data-theme='night'] .dot:focus-visible { outline-color: #fff; }
+.dot:focus-visible { outline: 2px solid currentColor; }
+.navbar[data-tour='on'] .dot[data-stop='0'] { display: none; }
 
 /* ----- continuous time-of-day slider, inside the light panel ----- */
 .scrub { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; font-size: 12px; color: var(--ink); }
@@ -47,32 +59,26 @@
 .scrub input[type='range']:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 [data-theme='night'] .scrub input[type='range']:focus-visible { outline-color: #fff; }
 
-/* The rail is the primary navigation: each dot names its stop on hover and keyboard focus. */
-@media (min-width: 641px) {
-  .dot { position: relative; }
-  .dot::after {
-    content: attr(data-label); position: absolute; right: 28px; top: 50%; transform: translateY(-50%); white-space: nowrap;
-    padding: 5px 9px; border-radius: 8px; font: 500 12px 'Inter Variable', system-ui, sans-serif;
-    color: #f7f7f4; background: rgba(12, 15, 22, .76); opacity: 0; pointer-events: none; transition: opacity .2s;
-  }
-  .dot:hover::after, .dot:focus-visible::after { opacity: 1; }
-}
-
 /* ----- presenter: minimal chrome while the tour plays (disclaimer and credit stay) ----- */
 body.presenting #ui, body.presenting #mark, body.presenting #hint { opacity: 0; pointer-events: none; transition: opacity .8s; }
 
 /* ----- phone portrait: captions and rail stay in the top band, clear of the disclaimer and the TOD bar ----- */
-@media (max-width: 640px) {
-  .story-cap { top: 82px; left: 16px; right: 16px; width: auto; }
-  .cap { padding: 8px 12px 9px; }
-  .cap-title { font-size: 15px; }
-  .cap-line { display: none; } /* title and confidence chip only: the tower fills the phone frame */
-  .cap-chip { margin-top: 6px; font-size: 9px; }
-  .story-rail { top: 56px; right: 12px; transform: none; flex-direction: row; gap: 0; }
-  .dot { width: 22px; height: 22px; }
-  .dot::before { width: 6px; height: 6px; }
+/* small and upright screens: the bar carries the title, so the caption card goes */
+@media (max-width: 640px), (orientation: portrait) and (max-width: 1024px) {
+  .story-cap { display: none; }
+}
+@media (max-width: 480px) {
+  .navbar { gap: 2px; padding: 4px; }
+  .navbar button.nv { width: 34px; }
+  .nv-title { font-size: 12px; }
+  .dot { width: 14px; }
+  .navbar #opts, .navbar #tour { padding: 0; min-width: 44px; width: 44px; flex: none; }
+  .navbar #opts { font-size: 0 !important; }
+  .navbar #opts::before { content: '\2600'; font-size: 18px; }
+  .navbar #tour { font-size: 0 !important; }
+  .navbar #tour::before { content: attr(data-short); font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cap, .dot::before, .cap-line, body.presenting #ui, body.presenting #mark { transition-duration: .01s; transition-delay: 0s; }
+  .cap, .dot::before, body.presenting #ui, body.presenting #mark { transition-duration: .01s; transition-delay: 0s; }
 }

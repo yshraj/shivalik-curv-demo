@@ -6,57 +6,26 @@ html.embed #gl { transform: none; transition: none; }
 
 /* Under the film still and during the reveal nothing scrolls and nothing is drawn over the frame. */
 html.embed:not(.live) { overflow: hidden; }
-html.embed:not(.live) :is(#mark, #ui, #hint, #continue, #floorPanel) { visibility: hidden; }
+html.embed:not(.live) :is(#mark, #ui, #hint, #floorPanel) { visibility: hidden; }
 html.embed:not(.live) .story { display: none; }
 
 html.embed #mark { top: max(30px, env(safe-area-inset-top)); }
-html.embed #ui { bottom: calc(20px + var(--safe-b)); }
-html.embed :is(#opts, #tour, #help, #reset, #continue) {
-  font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); background: var(--glass-strong);
-  border: 1px solid var(--line); border-radius: 9999px; min-height: 44px; min-width: 44px; padding: 0 18px; cursor: pointer;
-  -webkit-backdrop-filter: blur(18px) saturate(1.25); backdrop-filter: blur(18px) saturate(1.25);
-}
-html.embed #tour[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
-[data-theme='night'] #tour[aria-pressed='true'], html.embed[data-theme='night'] #tour[aria-pressed='true'] { color: #0a0a0a; }
-html.embed #help { padding: 0; }
-html.embed :is(#help, #continue):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-html.embed #continue {
-  position: fixed; z-index: 11; left: 50%; bottom: calc(88px + var(--safe-b)); translate: -50% 0;
-  background: #fff; color: #0a0a0a; border-color: #fff; white-space: nowrap;
-}
-html.embed #continue[hidden] { display: none; }
-html.embed #hint { bottom: calc(88px + var(--safe-b)); white-space: pre; text-align: center; line-height: 1.6; }
-/* the guided tour keeps its own stop button on screen */
-html.embed body.presenting #ui { opacity: 1; pointer-events: auto; }
+/* one bar, centred, above the page's legal line */
+html.embed #ui { left: 12px; right: 12px; max-width: none; justify-content: center; bottom: calc(34px + var(--safe-b)); }
+html.embed #ui { flex-direction: column; align-items: center; }
+html.embed #panel { flex-basis: auto; }
+html.embed #hint { bottom: calc(106px + var(--safe-b)); }
 /* office walk: its Back bar and floor panel sit below the page's Exit button */
 html.embed #ibar { top: 76px; }
-html.embed body[data-interior] :is(#mark, #ui, #continue, #hint) { display: none; }
+html.embed body[data-interior] :is(#mark, #ui, #hint) { display: none; }
 
-/* phones: travel and light only */
-html.embed.lite :is(#tour, #panelScrub, #about, #tod button[data-t='1']) { display: none; }
+/* phones: no golden hour or continuous slider */
+html.embed.lite :is(#panelScrub, #about, #tod button[data-t='1']) { display: none; }
 
 /* an open light panel covers whatever is under it */
-html.embed body:has(#panel:not([hidden])) :is(#continue, #hint) { visibility: hidden; }
+html.embed body:has(#panel:not([hidden])) #hint { visibility: hidden; }
 
-/* upright tablets and phones: captions go below, clear of the crown */
-@media (orientation: portrait) and (max-width: 1024px) {
-  html.embed .story-cap { top: auto; bottom: calc(132px + var(--safe-b)); }
-  html.embed #continue { bottom: calc(240px + var(--safe-b)); }
-  /* a hint takes the caption's place, so it never sits on the model */
-  html.embed #hint { bottom: calc(132px + var(--safe-b)); }
-  html.embed body:has(#hint:not([hidden]):not(.out)) .story-cap { opacity: 0; pointer-events: none; }
-}
-@media (max-width: 640px) {
-  /* above the page's two-line legal notice */
-  html.embed #ui { left: 16px; right: 16px; bottom: calc(84px + var(--safe-b)); justify-content: center; }
-  html.embed :is(.story-cap, #hint) { bottom: calc(140px + var(--safe-b)); }
-  html.embed body:has(#panel:not([hidden])) .story-cap { display: none; }
-  html.embed .story-rail { top: 50%; right: 4px; transform: translateY(-50%); flex-direction: column; }
-  html.embed .dot { width: 32px; height: 32px; }
-  html.embed #hint { white-space: pre-line; width: max-content; max-width: calc(100% - 32px); }
-}
 @media (max-height: 500px) and (orientation: landscape) {
   html.embed .story-cap { top: 66px; width: 260px; }
   html.embed .cap-line { display: none; }
-  html.embed :is(#hint, #continue) { bottom: calc(48px + var(--safe-b)); }
 }
