@@ -37,8 +37,7 @@ function steps(touch: boolean, lite: boolean): Step[] {
     { title: 'Previous viewpoint', body: 'The left arrow flies back one viewpoint.', target: q('.nv-prev') },
     { title: 'Viewpoints', body: 'Six dots, one per viewpoint. The name above shows where you are; pick a dot to fly there.', target: q('.nv-mid') },
     { title: 'Next viewpoint', body: 'The right arrow flies to the next viewpoint. During the camera tour it also finishes the tour.', target: q('.nv-next') },
-    { title: 'Light', body: lite ? 'Names the light that is on. Open it to choose by name.' : 'Names the light that is on. Open it to choose by name, slide through the day, or read about the visualisation.', target: q('#opts') },
-    { title: 'Start tour', body: 'A guided flight through five viewpoints. Use the arrows to move on; press End tour to stop.', target: q('#tour') },
+    { title: 'Start tour', body: 'The camera flies itself through five viewpoints. Scroll or press End tour to take over.', target: q('#tour') },
     { title: 'Time of day', body: lite ? 'Day, dusk or night: tap an icon to relight the scene.' : 'Day, golden hour, dusk or night: pick an icon to relight the scene.', target: q('#daynight') },
     { title: 'Guide', body: 'Opens these tips again whenever you need them.', target: q('#guideBtn') },
     {

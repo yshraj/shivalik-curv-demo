@@ -43,7 +43,7 @@ test('the guide opens once, explains every button and can be opened again', asyn
     if ((await next.innerText()) === 'Done') break;
     await next.click();
   }
-  expect(seen).toEqual(['Move around the tower', 'Previous viewpoint', 'Viewpoints', 'Next viewpoint', 'Light', 'Start tour', 'Time of day', 'Guide', 'Exit']);
+  expect(seen).toEqual(['Move around the tower', 'Previous viewpoint', 'Viewpoints', 'Next viewpoint', 'Start tour', 'Time of day', 'Guide', 'Exit']);
   await back.click();
   await expect(title).toHaveText('Guide');
   await next.click();

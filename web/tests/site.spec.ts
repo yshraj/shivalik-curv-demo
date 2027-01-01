@@ -83,12 +83,8 @@ test('enter, travel the six stops both ways, exit and return to a fresh first vi
   await lastStop(page);
   await expect(app.locator('.dot[data-stop="5"]')).toHaveAttribute('aria-current', 'step');
 
-  await app.locator('#opts').click();
-  await app.getByRole('radio', { name: 'Night' }).click();
+  await app.getByRole('button', { name: 'Night', exact: true }).click();
   await expect.poll(async () => (await diag(page)).tod).toBe(3);
-  await page.keyboard.press('Escape'); // closes the panel first
-  expect(await state(page)).toBe('live');
-  await expect(app.locator('#panel')).toBeHidden();
 
   await page.locator('#exit').click();
   expect(await state(page)).toBe('held');
@@ -125,34 +121,24 @@ test('the wheel travels the path, zooms only with Ctrl, and does nothing during 
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
-test('Start tour moves the camera through five viewpoints, finishes, and can be ended', async ({ page }) => {
+test('Start tour flies through the five viewpoints by itself, comes home, and can be ended', async ({ page }) => {
   await held(page);
   await enter(page);
   const app = inApp(page);
-  const tour = app.locator('#tour'), title = app.locator('.nv-title'), next = app.locator('.nv-next');
-  const at = async (stop: number) => expect.poll(async () => Math.abs((await diag(page)).prog - stop / 5), { timeout: 60_000 }).toBeLessThan(0.01);
+  const tour = app.locator('#tour'), title = app.locator('.nv-title');
   await tour.click();
   // the camera leaves at once, it does not sit on the first view
   await expect.poll(async () => (await diag(page)).prog, { timeout: 3000 }).toBeGreaterThan(0.02);
-  for (let i = 1; i <= 5; i++) {
-    await at(i);
-    await expect(title).toContainText(`${i} / 5`);
-    if (i < 5) await next.click();
-  }
-  await app.locator('.nv-prev').click();
-  await at(4);
-  await next.click();
-  await next.click(); // finish
-  await at(0);
-  await expect(title).toHaveText('Tour complete');
-  // moving on by hand retires the message
-  await app.locator('body').evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 5));
-  await at(1);
-  await expect(title).toHaveText('Ground plus 31 floors');
+  for (let i = 1; i <= 5; i++) await expect(title).toContainText(`${i} / 5`, { timeout: 60_000 }); // no clicks
+  await expect(title).toHaveText('Tour complete', { timeout: 60_000 });
+  await expect.poll(async () => (await diag(page)).prog, { timeout: 60_000 }).toBeLessThan(0.01);
   await tour.click(); // replay
-  await at(1);
+  await expect(tour).toHaveAttribute('aria-pressed', 'true');
   await tour.click(); // end
   await expect(tour).toHaveAttribute('aria-pressed', 'false');
+  const stopped = (await diag(page)).y;
+  await page.waitForTimeout(8000); // longer than a leg and its pause
+  expect(Math.abs((await diag(page)).y - stopped)).toBeLessThan(2);
   await page.locator('#exit').click();
   await page.waitForTimeout(1500);
   await enter(page);
@@ -185,15 +171,15 @@ test('an office floor can be entered, and Exit from inside resets it', async ({ 
   expect(errors).toEqual([]);
 });
 
-test('on a phone the light choices are Day, Dusk and Night, and nothing heavy is offered', async ({ page, isMobile }) => {
+test('on a phone the light choices are Day, Dusk and Night, top right only', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'touch layout');
   await held(page);
   await enter(page);
   const app = inApp(page);
-  await app.locator('#opts').click();
-  await expect(app.getByRole('radio')).toHaveCount(3);
+  await expect(app.locator('#opts')).toBeHidden();
+  await expect(app.locator('#daynight button')).toHaveCount(3);
   await expect(app.locator('#tour')).toBeVisible();
-  await app.getByRole('radio', { name: 'Dusk' }).click();
+  await app.getByRole('button', { name: 'Dusk', exact: true }).click();
   await expect.poll(async () => (await diag(page)).tod).toBe(2);
 });
 

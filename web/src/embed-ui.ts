@@ -53,20 +53,9 @@ function timeSwitch(lite: boolean) {
 }
 
 export function installTourUi(d: { q: Quality; story: Story | null; canvas: HTMLCanvasElement }): TourUi {
-  const $ = (id: string) => document.getElementById(id)!;
   const { story, canvas } = d;
   const touch = matchMedia('(pointer: coarse)').matches;
-  const ui = $('ui'), opts = $('opts');
-  if (d.q.mobile) document.documentElement.classList.add('lite');
-
-  // the light button names the light that is on
-  const label = () => {
-    const name = document.querySelector('#tod [aria-checked="true"]')?.textContent ?? 'Light';
-    if (opts.textContent !== name) opts.textContent = name;
-    opts.setAttribute('aria-label', `Time of day: ${name}`);
-  };
-  new MutationObserver(label).observe(ui, { subtree: true, attributes: true, attributeFilter: ['aria-checked'] });
-  label();
+    if (d.q.mobile) document.documentElement.classList.add('lite');
 
   const top = document.createElement('div');
   top.id = 'topctl';
@@ -83,7 +72,7 @@ export function installTourUi(d: { q: Quality; story: Story | null; canvas: HTML
   // created before the key handler below, so an open guide hears keys first
   const guide = createGuide({ touch, lite: d.q.mobile, onClose: () => canvas.focus({ preventScroll: true }) });
   guideBtn.addEventListener('click', () => {
-    if (!$('panel').hidden) opts.click(); // an open light panel would sit under the spotlight
+    story?.endTour(); // the camera must not fly on underneath
     guide.open();
   });
 

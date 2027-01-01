@@ -13,14 +13,12 @@ html.embed #mark { top: max(30px, env(safe-area-inset-top)); }
 /* one bar, centred, above the page's legal line */
 html.embed #ui { left: 12px; right: 12px; max-width: none; justify-content: center; bottom: calc(34px + var(--safe-b)); }
 html.embed #ui { flex-direction: column; align-items: center; }
-html.embed #panel { flex-basis: auto; }
+/* time of day is chosen top right, so the bar's Light button and its panel are not shown here */
+html.embed :is(.navbar #opts, #panel) { display: none; }
 /* office walk: its Back bar and floor panel sit below the page's Exit button and the day/night row */
 html.embed #ibar { top: 128px; }
 html.embed #floorPanel:not([data-coarse='1']) { top: 128px; }
 html.embed body[data-interior] :is(#mark, #ui, #guideBtn) { display: none; }
-
-/* phones: no golden hour or continuous slider */
-html.embed.lite :is(#panelScrub, #about, #tod button[data-t='1']) { display: none; }
 
 @media (max-height: 500px) and (orientation: landscape) {
   html.embed .story-cap { top: 66px; width: 260px; }
@@ -70,7 +68,6 @@ html.embed #topctl #guideBtn { background-color: rgba(255, 255, 255, .88); color
 html.embed[data-theme='night'] #topctl #guideBtn { background-color: rgba(10, 14, 26, .82); color: #fff; }
 html.embed #ui #reset { position: absolute; background-color: var(--glass-strong); }
 html.embed #ibar button { background-color: rgba(10, 14, 22, .72); }
-html.embed #about summary { padding: 0 14px; }
 /* the ring of light around each button (::before is taken by the phone labels) */
 html.embed :is(.navbar button.nv, .navbar #opts, .navbar #tour, #guideBtn, #reset, .guide-back, .guide-skip)::after,
 html.embed :is(#floorPanel, #ibar) button::after {
@@ -93,7 +90,6 @@ html.embed #floorPanel .fpX { min-width: 40px; padding: 2px 8px; }
 html.embed #floorPanel .fpPrimary { background: #eef1f5; }
 @media (max-width: 480px) {
   html.embed .navbar #opts, html.embed .navbar #tour { padding: 0; }
-  html.embed .navbar #opts::before { content: '\25D0'; } /* the sun already belongs to the day/night switch */
 }
 
 /* ---------- guide (after 21st.dev Product Tour) ---------- */

@@ -78,6 +78,9 @@ const todName = (t: number) => TOD_NAMES[Math.min(TOD_NAMES.length - 1, Math.max
 /** A caption is shown while the scroll is within this distance of its stop (progress units). */
 const NEAR = 0.06;
 
+/** Guided tour pacing: one leg of the flight, the flight back to the whole tower, and the pause on each viewpoint. */
+const TOUR_LEG_MS = 4200, TOUR_HOME_MS = 6000, TOUR_HOLD_MS = 2200;
+
 /* ------------------------------------------------------------------------------------------------ */
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -203,6 +206,8 @@ export function installStory(deps: StoryDeps): Story {
   let tour: number | null = null;
   let done = false;
   let tween: { from: number; to: number; t0: number; ms: number } | null = null;
+  /** When the guided tour arrived at its viewpoint; null while it is still flying. */
+  let holdFrom: number | null = null;
 
   const now = () => performance.now();
   const resetRig = () => deps.rig.resetOffsets();
@@ -241,11 +246,12 @@ export function installStory(deps: StoryDeps): Story {
   }
 
   /** The camera follows the page, so travel is an eased scroll driven frame by frame from update(). */
-  function travel(i: number) {
+  function travel(i: number, ms?: number) {
+    holdFrom = null;
     resetRig();
     const to = stopProgress(i);
     if (reduced) { tween = null; scrollToP(to, 'instant'); return; }
-    tween = { from: p, to, t0: now(), ms: 1400 + 1200 * Math.abs(to - p) };
+    tween = { from: p, to, t0: now(), ms: ms ?? (tour !== null ? TOUR_LEG_MS : 1400 + 1200 * Math.abs(to - p)) };
   }
 
   function goToStop(i: number) {
@@ -277,6 +283,7 @@ export function installStory(deps: StoryDeps): Story {
   }
   function endTour(): boolean {
     if (tour === null && !done) return false;
+    if (tour !== null) tween = null; // stop where the camera is
     tour = null;
     done = false;
     paintBar(heading());
@@ -286,7 +293,7 @@ export function installStory(deps: StoryDeps): Story {
   function finishTour() {
     tour = null;
     done = true;
-    travel(0);
+    travel(0, TOUR_HOME_MS);
     paintBar(0);
   }
 
@@ -359,6 +366,11 @@ export function installStory(deps: StoryDeps): Story {
       scrollToP(p, 'instant');
       if (k >= 1) tween = null;
     }
+    // the guided tour flies itself: pause on each viewpoint, then move on
+    if (tour !== null && !tween) {
+      holdFrom ??= now();
+      if (now() - holdFrom >= (reduced ? 2 * TOUR_HOLD_MS : TOUR_HOLD_MS)) step(1);
+    }
     if (presenter.state !== 'off') {
       applyCmd(presenter.tick(now(), p));
       syncPresenterState();
@@ -369,7 +381,7 @@ export function installStory(deps: StoryDeps): Story {
   function setHidden(v: boolean) {
     hidden = v;
     root.hidden = v;
-    if (v) { tween = null; stopPresenter(); }
+    if (v) { tween = null; stopPresenter(); endTour(); }
   }
 
   tourBtn?.addEventListener('click', () => { if (tour !== null) endTour(); else startTour(); });
@@ -379,7 +391,7 @@ export function installStory(deps: StoryDeps): Story {
   const passive = { passive: true } as const;
   // a visitor who scrolls or swipes takes over from a journey in progress (not the trackpad's tail after a click)
   const takeOver = (e: Event) => {
-    if (tween && now() - tween.t0 > 350 && !(e.target as HTMLElement).closest?.('#ui')) tween = null;
+    if (!(e.target as HTMLElement).closest?.('#ui') && (!tween || now() - tween.t0 > 350)) { tween = null; endTour(); }
     pause();
   };
   let touchX = 0, touchY = 0;
