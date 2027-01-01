@@ -39,8 +39,10 @@ export function teaser(root: HTMLElement, onAccept: () => void) {
     open.addEventListener('click', onAccept);
     const close = document.createElement('button');
     close.type = 'button';
-    close.className = 'chat-close chat-teaser-close';
+    close.className = 'chat-icon-btn chat-teaser-close';
     close.setAttribute('aria-label', 'Dismiss the invitation');
+    close.setAttribute('title', 'Dismiss');
+    close.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
     close.addEventListener('click', dismiss);
     card.append(open, close);
     card.addEventListener('pointerenter', hold);

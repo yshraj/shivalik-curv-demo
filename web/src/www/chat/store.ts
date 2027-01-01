@@ -1,7 +1,7 @@
 /** The conversation. It lives apart from the window, so closing or hiding the window keeps it. */
 import { ChatError, OPENING, type ChatFailure, type ChatLink, type ChatProvider } from './provider';
 
-export interface Message { role: 'user' | 'assistant'; text: string; link?: ChatLink; failed?: boolean }
+export interface Message { role: 'user' | 'assistant'; text: string; at: number; link?: ChatLink; failed?: boolean }
 export interface ChatState { messages: Message[]; suggestions: string[]; pending: boolean }
 
 const SORRY: Record<ChatFailure, string> = {
@@ -14,7 +14,7 @@ const SORRY: Record<ChatFailure, string> = {
 
 export function chatStore(provider: ChatProvider, onChange: (s: ChatState) => void) {
   const fresh = (): ChatState => ({
-    messages: [{ role: 'assistant', text: OPENING.text }],
+    messages: [{ role: 'assistant', text: OPENING.text, at: Date.now() }],
     suggestions: OPENING.suggestions,
     pending: false,
   });
@@ -29,11 +29,11 @@ export function chatStore(provider: ChatProvider, onChange: (s: ChatState) => vo
     try {
       const reply = await provider.reply(message, mine.signal);
       if (mine.signal.aborted) return;
-      set({ messages: [...state.messages, { role: 'assistant', text: reply.text, link: reply.link }], suggestions: reply.suggestions, pending: false });
+      set({ messages: [...state.messages, { role: 'assistant', text: reply.text, at: Date.now(), link: reply.link }], suggestions: reply.suggestions, pending: false });
     } catch (error) {
       if (mine.signal.aborted) return;
       const kind = error instanceof ChatError ? error.kind : 'server';
-      set({ messages: [...state.messages, { role: 'assistant', text: SORRY[kind], failed: true }], pending: false });
+      set({ messages: [...state.messages, { role: 'assistant', text: SORRY[kind], at: Date.now(), failed: true }], pending: false });
     }
   }
 
@@ -43,7 +43,7 @@ export function chatStore(provider: ChatProvider, onChange: (s: ChatState) => vo
     send(raw: string) {
       const message = raw.trim();
       if (!message || state.pending) return false;
-      void ask(message, [...state.messages, { role: 'user', text: message }]);
+      void ask(message, [...state.messages, { role: 'user', text: message, at: Date.now() }]);
       return true;
     },
     /** Asks the unanswered question again, without writing it into the conversation twice. */
