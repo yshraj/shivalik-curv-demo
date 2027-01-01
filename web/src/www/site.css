@@ -58,20 +58,17 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
 .dust { z-index: 5; pointer-events: none; }
 .skip { position: absolute; z-index: 6; right: 16px; top: max(16px, env(safe-area-inset-top)); min-height: 44px; padding: 0 18px; border-radius: 9999px; background: rgba(10,10,10,.62); font-size: 13px; }
 .problem { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 28px; border-radius: 16px; background: rgba(10,10,10,.78); font-size: 14px; text-align: center; width: min(320px, calc(100% - 48px)); }
-/* Full-stage loading view. It waits a beat before appearing, so an instant return never flashes it. */
-.loading { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: radial-gradient(ellipse 70% 60% at 50% 40%, #15171c 0%, #08090b 75%); transition: opacity .3s .2s, visibility 0s; }
-.loading[hidden] { display: flex !important; opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
-.loading .plates { width: auto; height: min(42svh, 320px); overflow: visible; fill: none; stroke: #fff; }
-.loading .plates path { vector-effect: non-scaling-stroke; stroke-width: 1; opacity: .13; transition: opacity .5s ease-out; }
-.loading .plates path.on { opacity: .92; }
-.loading .brand { margin: 10px 0 0; font-size: 13px; font-weight: 300; letter-spacing: .42em; padding-left: .42em; text-transform: uppercase; }
-.loading .brand b { font-weight: 600; }
-.loading .rule { width: min(240px, 60%); height: 1px; background: rgba(255,255,255,.16); overflow: hidden; }
-.loading .rule i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s ease-out; }
-.loading #loading-text { margin: 0; min-height: 1.4em; font-size: 12px; letter-spacing: .04em; color: rgba(255,255,255,.66); }
-.loading .ghost { margin-top: 6px; }
-@media (max-height: 520px) { .loading .plates { display: none; } }
-@media (prefers-reduced-motion: reduce) { .loading .plates path, .loading .rule i { transition: none; } }
+/* Loader in the Enter button's place: no backdrop, the tower stays on screen. Only transform animates,
+   so it keeps turning while the 3D view starts up. */
+.loading { display: flex; align-items: center; gap: 12px; min-height: 48px; animation: fade-in .3s both; }
+.orbit { position: relative; width: 24px; height: 24px; flex: none; background: radial-gradient(circle, currentColor 3px, transparent 3.5px); animation: orbit 1.1s linear infinite; }
+.orbit::before, .orbit::after { content: ''; position: absolute; left: 10px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.orbit::before { top: 0; }
+.orbit::after { bottom: 0; opacity: .45; }
+.loading #loading-text { font-size: 14px; }
+@keyframes orbit { to { transform: rotate(1turn); } }
+@keyframes fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .loading, .orbit { animation: none; } }
 .controls { position: absolute; z-index: 6; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); }
 .controls .exit { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9999px; background: rgba(255,255,255,.9); color: var(--ink); font-size: 24px; font-weight: 300; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.22); }
 .controls .exit:hover { background: #eee; }
@@ -181,5 +178,3 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
   .actions { margin-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; scroll-behavior: auto !important; } }
-/* even a .01ms transition leaves Cancel hidden at the moment it is given focus */
-@media (prefers-reduced-motion: reduce) { .loading, .loading .ghost { transition-property: none !important; } }

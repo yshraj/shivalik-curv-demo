@@ -8,7 +8,6 @@
  */
 import type { CurvEmbed } from '../embed';
 import { dissolve } from './dust';
-import { plates } from './plates';
 
 type State = 'film' | 'held' | 'loading' | 'revealing' | 'live';
 
@@ -19,12 +18,8 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
   const root = $('hero'), stage = $('stage'), film = $<HTMLVideoElement>('film');
   const copy = $('copy'), dust = $<HTMLCanvasElement>('dust');
   const enter = $<HTMLButtonElement>('enter'), skip = $('skip');
-  const loading = $('loading'), rule = $('rule'), fill = $('fill'), stageText = $('loading-text');
-  const floors = plates($<SVGSVGElement>('plates'));
-  const paint = (v: number, label = 'Opening') => {
-    floors(v);
-    fill.style.transform = `scaleX(${v})`;
-    rule.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+  const loading = $('loading'), stageText = $('loading-text');
+  const say = (label: string) => {
     if (stageText.textContent !== label) stageText.textContent = label;
   };
   const problem = $('problem'), controls = $('controls'), osm = $('osm');
@@ -45,10 +40,12 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
     root.dataset.state = next;
     root.classList.toggle('playing', next === 'film');
     root.classList.toggle('entered', next === 'revealing' || next === 'live');
-    // the hero fills the dynamic viewport while the walkthrough is in it; set before the reveal so nothing resizes during it
-    root.classList.toggle('full', next === 'loading' || next === 'revealing' || next === 'live');
+    // the hero fills the dynamic viewport while the walkthrough is in it; not while loading, so the picture stays put.
+    // Set before the reveal so nothing resizes during it
+    root.classList.toggle('full', next === 'revealing' || next === 'live');
     skip.hidden = next !== 'film';
     loading.hidden = next !== 'loading';
+    enter.hidden = next === 'loading' || next === 'revealing' || next === 'live'; // the loader takes its place
     controls.hidden = next !== 'live';
     osm.hidden = next !== 'revealing' && next !== 'live';
     document.body.classList.toggle('locked', next === 'loading' || next === 'revealing' || next === 'live');
@@ -121,7 +118,7 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
         const api = (f.contentWindow as (Window & { curvEmbed?: CurvEmbed }) | null)?.curvEmbed;
         if (api) {
           clearInterval(wait);
-          poll = window.setInterval(() => paint(Math.min(1, api.progress()), api.stage()), 120);
+          poll = window.setInterval(() => say(api.stage()), 120);
           f.contentWindow!.addEventListener('keydown', onKey);
           f.contentDocument!.getElementById('gl')?.addEventListener('webglcontextlost', () => {
             // Lost while the visitor is reading the page: say nothing, rebuild on the next entry.
@@ -145,12 +142,12 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
     if (!document.createElement('canvas').getContext('webgl2')) return fail('This browser cannot show 3D graphics (WebGL 2 is unavailable).');
     const mine = ++attempt;
     scrollTo({ top: root.offsetTop, behavior: 'auto' });
-    paint(app ? 1 : 0, app ? 'Returning' : 'Opening');
+    say(app ? 'Returning' : 'Opening');
     to('loading');
     $('cancel').focus({ preventScroll: true });
     try {
       if (!app) {
-        // start-up stalls the page for a moment: let the loading view finish fading in first
+        // start-up stalls the page for a moment: let the loader appear first
         await new Promise((r) => setTimeout(r, reduceMotion ? 0 : 520));
         if (mine !== attempt) return;
         app = await boot();
@@ -162,7 +159,7 @@ export function hero(reduceMotion: boolean, onState: (state: State) => void) {
       }
       if (mine !== attempt) return;
       clearInterval(poll);
-      paint(1, 'Ready');
+      say('Ready');
       to('revealing');
       if (!reduceMotion) {
         root.classList.add('dusting');

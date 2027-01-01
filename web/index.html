@@ -36,19 +36,16 @@
     </ul>
     <div class="actions">
       <button type="button" class="pill" id="enter">Enter 3D Walkthrough</button>
+      <div class="loading" id="loading" hidden>
+        <span class="orbit" aria-hidden="true"></span>
+        <p id="loading-text" role="status">Opening</p>
+        <button type="button" class="ghost" id="cancel">Cancel</button>
+      </div>
     </div>
   </div>
   <canvas class="dust" id="dust" aria-hidden="true"></canvas>
 
   <button type="button" class="skip" id="skip" hidden>Skip intro</button>
-
-  <div class="loading" id="loading" hidden>
-    <svg class="plates" id="plates" viewBox="0 0 140 290" aria-hidden="true"></svg>
-    <p class="brand" translate="no">Shivalik <b>CURV</b></p>
-    <div class="rule" id="rule" role="progressbar" aria-label="Loading the 3D view" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div>
-    <p id="loading-text" role="status">Opening</p>
-    <button type="button" class="ghost" id="cancel">Cancel</button>
-  </div>
 
   <div class="problem" id="problem" role="alert" hidden>
     <p id="problem-text"></p>
