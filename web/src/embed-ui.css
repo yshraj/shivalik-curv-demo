@@ -68,7 +68,7 @@ html.embed #floorPanel, html.embed #ibar { --g-lit: 160, 170, 200; --g-edge: rgb
 /* buttons that float on the scene itself need a backing of their own */
 html.embed #topctl #guideBtn { background-color: rgba(255, 255, 255, .88); color: #0a0a0a; width: 46px; height: 46px; }
 html.embed[data-theme='night'] #topctl #guideBtn { background-color: rgba(10, 14, 26, .82); color: #fff; }
-html.embed #ui #reset { background-color: var(--glass-strong); }
+html.embed #ui #reset { position: absolute; background-color: var(--glass-strong); }
 html.embed #ibar button { background-color: rgba(10, 14, 22, .72); }
 html.embed #about summary { padding: 0 14px; }
 /* the ring of light around each button (::before is taken by the phone labels) */

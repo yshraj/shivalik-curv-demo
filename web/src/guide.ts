@@ -26,7 +26,7 @@ export interface Guide {
 const q = (s: string) => () => document.querySelector<HTMLElement>(s);
 const outer = (s: string) => () => (window.frameElement ? window.parent.document.querySelector<HTMLElement>(s) : null);
 
-function steps(touch: boolean): Step[] {
+function steps(touch: boolean, lite: boolean): Step[] {
   return [
     {
       title: 'Move around the tower',
@@ -37,9 +37,9 @@ function steps(touch: boolean): Step[] {
     { title: 'Previous viewpoint', body: 'The left arrow flies back one viewpoint.', target: q('.nv-prev') },
     { title: 'Viewpoints', body: 'Six dots, one per viewpoint. The name above shows where you are; pick a dot to fly there.', target: q('.nv-mid') },
     { title: 'Next viewpoint', body: 'The right arrow flies to the next viewpoint. During the camera tour it also finishes the tour.', target: q('.nv-next') },
-    { title: 'Light', body: 'Open this for more times of day and a short note about the visualisation.', target: q('#opts') },
+    { title: 'Light', body: lite ? 'Names the light that is on. Open it to choose by name.' : 'Names the light that is on. Open it to choose by name, slide through the day, or read about the visualisation.', target: q('#opts') },
     { title: 'Start tour', body: 'A guided flight through five viewpoints. Use the arrows to move on; press End tour to stop.', target: q('#tour') },
-    { title: 'Time of day', body: touch ? 'Day, dusk or night: tap an icon to relight the scene.' : 'Day, golden hour, dusk or night: pick an icon to relight the scene.', target: q('#daynight') },
+    { title: 'Time of day', body: lite ? 'Day, dusk or night: tap an icon to relight the scene.' : 'Day, golden hour, dusk or night: pick an icon to relight the scene.', target: q('#daynight') },
     { title: 'Guide', body: 'Opens these tips again whenever you need them.', target: q('#guideBtn') },
     {
       title: 'Exit',
@@ -61,7 +61,7 @@ const button = (cls: string, text: string) => {
   return b;
 };
 
-export function createGuide(opts: { touch: boolean; onClose(): void }): Guide {
+export function createGuide(opts: { touch: boolean; lite: boolean; onClose(): void }): Guide {
   const root = h('div', 'guide');
   root.hidden = true;
   const spot = h('div', 'guide-spot');
@@ -128,7 +128,7 @@ export function createGuide(opts: { touch: boolean; onClose(): void }): Guide {
 
   function open() {
     // only controls that are on screen get a step
-    list = steps(opts.touch).filter((s) => !s.target || !!s.target()?.getClientRects().length);
+    list = steps(opts.touch, opts.lite).filter((s) => !s.target || !!s.target()?.getClientRects().length);
     dots.replaceChildren(...list.map(() => h('i', '')));
     root.hidden = false;
     document.documentElement.classList.add('guiding');

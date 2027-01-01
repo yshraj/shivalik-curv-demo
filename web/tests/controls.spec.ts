@@ -120,3 +120,24 @@ test('the time switch offers every mode of the panel and changes the scene, from
   await expect(night).toHaveAttribute('aria-pressed', 'true');
   expect((await diag(page)).tod).toBe(3);
 });
+
+test('turning the view brings up Reset view beside the bar, and it puts the view back', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('curv:guide-done', '1'));
+  await page.goto('/');
+  await enter(page);
+  const app = inApp(page);
+  const camera = () => app.locator('body').evaluate(() => (window as unknown as { __curv: { camera: number[] } }).__curv.camera);
+  const reset = app.locator('#reset');
+  await expect(reset).toBeHidden();
+  const before = await camera();
+  await app.locator('#gl').focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(reset).toBeVisible();
+  const r = (await reset.boundingBox())!, bar = (await app.locator('.navbar').boundingBox())!;
+  expect(r.y + r.height).toBeLessThanOrEqual(bar.y); // floats above the bar
+  expect(Math.abs(r.x + r.width - (await app.locator('#ui').boundingBox())!.x - (await app.locator('#ui').boundingBox())!.width)).toBeLessThanOrEqual(2); // at the right
+  await page.screenshot({ path: `test-results/reset-${test.info().project.name}.png` });
+  await reset.click();
+  await expect.poll(async () => Math.hypot(...(await camera()).map((v, i) => v - before[i]))).toBeLessThan(1);
+});

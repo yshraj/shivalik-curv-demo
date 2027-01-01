@@ -81,7 +81,7 @@ export function installTourUi(d: { q: Quality; story: Story | null; canvas: HTML
 
   let active = false;
   // created before the key handler below, so an open guide hears keys first
-  const guide = createGuide({ touch, onClose: () => canvas.focus({ preventScroll: true }) });
+  const guide = createGuide({ touch, lite: d.q.mobile, onClose: () => canvas.focus({ preventScroll: true }) });
   guideBtn.addEventListener('click', () => {
     if (!$('panel').hidden) opts.click(); // an open light panel would sit under the spotlight
     guide.open();
