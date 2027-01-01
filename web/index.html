@@ -35,25 +35,25 @@
       <li data-dust>₹2.38 Cr All Inc</li>
     </ul>
     <div class="actions">
-      <button type="button" class="pill" id="enter">Enter 3D Walkthrough</button>
+      <button type="button" class="flow" id="enter"><svg class="flow-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg><span class="flow-text">Enter 3D Walkthrough</span><span class="flow-dot" aria-hidden="true"></span><svg class="flow-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
       <div class="loading" id="loading" hidden>
         <span class="orbit" aria-hidden="true"></span>
         <p id="loading-text" role="status">Opening</p>
-        <button type="button" class="ghost" id="cancel">Cancel</button>
+        <button type="button" class="glass" id="cancel">Cancel</button>
       </div>
     </div>
   </div>
   <canvas class="dust" id="dust" aria-hidden="true"></canvas>
 
-  <button type="button" class="skip" id="skip" hidden>Skip intro</button>
+  <button type="button" class="skip glass" id="skip" hidden>Skip intro</button>
 
   <div class="problem" id="problem" role="alert" hidden>
     <p id="problem-text"></p>
     <button type="button" class="pill" id="retry">Try again</button>
-    <button type="button" class="ghost" id="dismiss">Close</button>
+    <button type="button" class="glass" id="dismiss">Close</button>
   </div>
 
-  <div class="controls" id="controls" hidden><button type="button" class="exit" id="exit" aria-label="Exit 3D walkthrough" title="Exit (Esc)">×</button></div>
+  <div class="controls" id="controls" hidden><button type="button" class="flow exit" id="exit" aria-label="Exit 3D walkthrough" title="Exit (Esc)"><svg class="flow-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg><span class="flow-text">Exit</span><span class="flow-dot" aria-hidden="true"></span><svg class="flow-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button></div>
     <p class="legal" id="legal">
     <span><span class="long">Concept visualization by OblivioX. </span>Not an official Shivalik Group portal.</span>
     <span id="osm" hidden><span class="long">Map data </span>© <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a></span>

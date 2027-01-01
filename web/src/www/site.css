@@ -54,9 +54,8 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
 .pill { min-height: 48px; padding: 0 26px; border-radius: 9999px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 500; transition: transform .2s ease, background-color .2s ease; }
 .pill:hover { background: #eee; }
 .pill:active { transform: scale(.98); }
-.ghost { min-height: 44px; padding: 0 16px; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
 .dust { z-index: 5; pointer-events: none; }
-.skip { position: absolute; z-index: 6; right: 16px; top: max(16px, env(safe-area-inset-top)); min-height: 44px; padding: 0 18px; border-radius: 9999px; background: rgba(10,10,10,.62); font-size: 13px; }
+.skip.glass { position: absolute; z-index: 6; right: 16px; top: max(16px, env(safe-area-inset-top)); }
 .problem { position: absolute; z-index: 6; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 28px; border-radius: 16px; background: rgba(10,10,10,.78); font-size: 14px; text-align: center; width: min(320px, calc(100% - 48px)); }
 /* Loader in the Enter button's place: no backdrop, the tower stays on screen. Only transform animates,
    so it keeps turning while the 3D view starts up. */
@@ -70,8 +69,36 @@ h3 { font-size: 18px; font-weight: 300; line-height: 1.35; }
 @keyframes fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .loading, .orbit { animation: none; } }
 .controls { position: absolute; z-index: 6; right: max(16px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); }
-.controls .exit { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9999px; background: rgba(255,255,255,.9); color: var(--ink); font-size: 24px; font-weight: 300; line-height: 1; box-shadow: 0 6px 24px rgba(0,0,0,.22); }
-.controls .exit:hover { background: #eee; }
+/* Flow Button, after 21st.dev (@xubohuah), rebuilt from its preview: an arrow leaves on the right while one
+   arrives on the left, the label slides over and a disc of the other colour fills the pill. */
+.flow { --fill: #fff; --on-fill: var(--ink); position: relative; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; min-height: 48px; padding: 0 32px; border: 1.5px solid rgba(255,255,255,.55); border-radius: 100px; font-size: 14px; font-weight: 600; isolation: isolate; transition: border-radius .6s cubic-bezier(.23,1,.32,1), border-color .6s, color .6s, transform .2s; }
+.flow svg { position: absolute; z-index: 1; width: 16px; height: 16px; transition: left .8s cubic-bezier(.34,1.56,.64,1), right .8s cubic-bezier(.34,1.56,.64,1); }
+.flow .flow-in { left: -25%; }
+.flow .flow-out { right: 14px; }
+.flow-text { position: relative; z-index: 1; translate: -10px 0; white-space: nowrap; transition: translate .8s cubic-bezier(0,0,.2,1); }
+.flow-dot { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; translate: -50% -50%; border-radius: 50%; background: var(--fill); opacity: 0; transition: transform .8s cubic-bezier(.19,1,.22,1), opacity .8s cubic-bezier(.19,1,.22,1); }
+.flow:focus-visible { border-radius: 12px; color: var(--on-fill); border-color: transparent; outline-color: #fff; }
+.flow:focus-visible .flow-dot { opacity: 1; transform: scale(20); }
+.flow:focus-visible .flow-in { left: 14px; }
+.flow:focus-visible .flow-out { right: -25%; }
+.flow:focus-visible .flow-text { translate: 10px 0; }
+@media (hover: hover) {
+  .flow:hover { border-radius: 12px; color: var(--on-fill); border-color: transparent; }
+  .flow:hover .flow-dot { opacity: 1; transform: scale(20); }
+  .flow:hover .flow-in { left: 14px; }
+  .flow:hover .flow-out { right: -25%; }
+  .flow:hover .flow-text { translate: 10px 0; }
+}
+.flow:active { transform: scale(.95); }
+/* Exit floats over the scene by day and by night, so it brings its own backing; its arrows point out, leftwards */
+.flow.exit { --fill: var(--ink); --on-fill: #fff; min-width: 104px; min-height: 44px; color: var(--ink); background: rgba(255,255,255,.9); border-color: rgba(10,10,10,.2); box-shadow: 0 6px 24px rgba(0,0,0,.22); }
+.flow.exit:focus-visible { outline-color: var(--ink); }
+.flow.exit svg { scale: -1 1; }
+/* Glass Button, after 21st.dev (@jahed), rebuilt from its preview: the page's small actions */
+.glass { position: relative; min-height: 44px; padding: 0 18px; border-radius: 9999px; font-size: 13px; font-weight: 500; color: #fff; background: rgba(10,10,10,.55); box-shadow: inset 0 2px 2px rgba(255,255,255,.08), inset 0 -2px 2px rgba(255,255,255,.22), 0 4px 2px -2px rgba(0,0,0,.25), inset 0 0 1.6px 4px rgba(255,255,255,.08); transition: transform .4s cubic-bezier(.25,1,.5,1), background-color .3s; }
+.glass::after { content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; background: conic-gradient(from -75deg, rgba(255,255,255,.6), transparent 5% 40%, rgba(255,255,255,.6) 50%, transparent 60% 95%, rgba(255,255,255,.6)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
+@media (hover: hover) { .glass:hover { transform: scale(.975); background: rgba(10,10,10,.7); } }
+.glass:active { transform: scale(.95); }
 .legal { position: absolute; z-index: 6; left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; line-height: 1.4; max-width: calc(100% - 16px); }
 .legal span { background: rgba(10,10,10,.66); padding: 2px 8px; border-radius: 4px; }
 .legal a { color: inherit; }

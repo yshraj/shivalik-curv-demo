@@ -2,6 +2,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
+// these are returning visitors: the first-visit guide has its own tests in controls.spec.ts
+test.use({ storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:4173', localStorage: [{ name: 'curv:guide-done', value: '1' }] }] } });
+
 function watch(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -251,17 +254,6 @@ test('a failed load says so and can be retried', async ({ page }) => {
   await page.unroute('**/*.glb');
   await page.locator('#retry').click();
   await live(page);
-});
-
-test('one navigation hint, on the first entry only', async ({ page }) => {
-  await held(page);
-  await enter(page);
-  const hint = inApp(page).locator('#hint');
-  await expect(hint).toContainText('drag to turn');
-  await page.locator('#exit').click();
-  await page.waitForTimeout(1500);
-  await enter(page);
-  await expect(hint).toBeHidden();
 });
 
 test('a failed load leaves the assistant and its conversation reachable', async ({ page }) => {

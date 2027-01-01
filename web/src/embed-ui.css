@@ -1,12 +1,12 @@
 /* The walkthrough inside the website (`html.embed`). The page around it keeps only Exit and the legal notice. */
-html.embed #veil, html.embed #credit, html.embed #disclaimer, html.embed #fail { display: none !important; }
+html.embed #veil, html.embed #credit, html.embed #disclaimer, html.embed #fail, html.embed #hint { display: none !important; }
 html.embed { scrollbar-width: none; overscroll-behavior: contain; }
 html.embed::-webkit-scrollbar { display: none; }
 html.embed #gl { transform: none; transition: none; }
 
 /* Under the film still and during the reveal nothing scrolls and nothing is drawn over the frame. */
 html.embed:not(.live) { overflow: hidden; }
-html.embed:not(.live) :is(#mark, #ui, #hint, #floorPanel) { visibility: hidden; }
+html.embed:not(.live) :is(#mark, #ui, #floorPanel, #topctl) { visibility: hidden; }
 html.embed:not(.live) .story { display: none; }
 
 html.embed #mark { top: max(30px, env(safe-area-inset-top)); }
@@ -14,18 +14,106 @@ html.embed #mark { top: max(30px, env(safe-area-inset-top)); }
 html.embed #ui { left: 12px; right: 12px; max-width: none; justify-content: center; bottom: calc(34px + var(--safe-b)); }
 html.embed #ui { flex-direction: column; align-items: center; }
 html.embed #panel { flex-basis: auto; }
-html.embed #hint { bottom: calc(106px + var(--safe-b)); }
-/* office walk: its Back bar and floor panel sit below the page's Exit button */
-html.embed #ibar { top: 76px; }
-html.embed body[data-interior] :is(#mark, #ui, #hint) { display: none; }
+/* office walk: its Back bar and floor panel sit below the page's Exit button and the day/night row */
+html.embed #ibar { top: 128px; }
+html.embed #floorPanel:not([data-coarse='1']) { top: 128px; }
+html.embed body[data-interior] :is(#mark, #ui, #guideBtn) { display: none; }
 
 /* phones: no golden hour or continuous slider */
 html.embed.lite :is(#panelScrub, #about, #tod button[data-t='1']) { display: none; }
-
-/* an open light panel covers whatever is under it */
-html.embed body:has(#panel:not([hidden])) #hint { visibility: hidden; }
 
 @media (max-height: 500px) and (orientation: landscape) {
   html.embed .story-cap { top: 66px; width: 260px; }
   html.embed .cap-line { display: none; }
 }
+
+/* ---------- time-of-day switch and guide button, under the page's Exit (port of 21st.dev Theme Switcher) ---------- */
+html.embed #topctl { position: fixed; z-index: 24; top: calc(max(16px, env(safe-area-inset-top)) + 54px); right: max(16px, env(safe-area-inset-right)); display: flex; gap: 8px; }
+#daynight { position: relative; display: flex; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .88); box-shadow: 0 0 0 1px rgba(10, 10, 10, .12), 0 6px 20px rgba(7, 10, 18, .18); transition: background-color .5s, box-shadow .5s; }
+#daynight button, #guideBtn { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: none; color: #6b6b70; cursor: pointer; position: relative; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+#daynight svg { width: 18px; height: 18px; }
+#guideBtn svg { width: 20px; height: 20px; }
+#daynight button[aria-pressed='true'] { color: #0a0a0a; }
+#daynight i { position: absolute; top: 3px; left: 3px; width: 40px; height: 40px; border-radius: 999px; background: #e9e9ec; transition: transform .5s cubic-bezier(.34, 1.3, .64, 1), background-color .5s; }
+#daynight i { transform: translateX(calc(var(--on, 0) * 40px)); }
+#daynight.night i { background: rgba(255, 255, 255, .18); }
+#daynight.night { background: rgba(10, 14, 26, .82); box-shadow: 0 0 0 1px rgba(255, 255, 255, .18), 0 6px 20px rgba(0, 0, 0, .35); }
+#daynight.night button { color: #a4a7b3; }
+#daynight.night button[aria-pressed='true'] { color: #fff; }
+#daynight button:active { transform: scale(.92); }
+:is(#daynight button, #guideBtn):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* ---------- surfaces: 21st.dev Liquid Glass (@suraj-xd) edge light and depth over the existing blur ----------
+   Its animated-noise displacement filter is left out: re-run over a moving 3D canvas it costs every frame. */
+html.embed :is(.navbar, #panel, .cap, #floorPanel) {
+  box-shadow: inset 1px 1px 1px 0 rgba(255, 255, 255, .6), inset -1px -1px 1px 0 rgba(255, 255, 255, .4), 0 6px 6px rgba(0, 0, 0, .12), 0 0 20px rgba(0, 0, 0, .08);
+}
+html.embed[data-theme='night'] :is(.navbar, #panel, .cap), html.embed #floorPanel {
+  box-shadow: inset 1px 1px 1px 0 rgba(255, 255, 255, .18), inset -1px -1px 1px 0 rgba(255, 255, 255, .1), 0 6px 6px rgba(0, 0, 0, .2), 0 0 20px rgba(0, 0, 0, .1);
+}
+
+/* ---------- buttons: after 21st.dev Glass Button (@jahed), rebuilt from its preview ---------- */
+@property --g-angle { syntax: '<angle>'; inherits: false; initial-value: -75deg; }
+html.embed { --g-edge: rgba(10, 10, 10, .42); --g-lit: 255, 255, 255; }
+html.embed[data-theme='night'] { --g-edge: rgba(255, 255, 255, .5); }
+html.embed :is(.navbar button.nv, .navbar #opts, #guideBtn, #reset, #about summary, .guide-back, .guide-skip),
+html.embed :is(#floorPanel, #ibar) button {
+  position: relative; border-radius: 999px;
+  background: linear-gradient(-75deg, rgba(var(--g-lit), .05), rgba(var(--g-lit), .2), rgba(var(--g-lit), .05));
+  box-shadow: inset 0 2px 2px rgba(0, 0, 0, .05), inset 0 -2px 2px rgba(var(--g-lit), .5), 0 4px 2px -2px rgba(0, 0, 0, .2), inset 0 0 1.6px 4px rgba(var(--g-lit), .16);
+  transition: transform .4s cubic-bezier(.25, 1, .5, 1), box-shadow .4s cubic-bezier(.25, 1, .5, 1), --g-angle .4s cubic-bezier(.25, 1, .5, 1);
+}
+html.embed[data-theme='night'] { --g-lit: 160, 170, 200; }
+html.embed #floorPanel, html.embed #ibar { --g-lit: 160, 170, 200; --g-edge: rgba(255, 255, 255, .5); }
+/* buttons that float on the scene itself need a backing of their own */
+html.embed #topctl #guideBtn { background-color: rgba(255, 255, 255, .88); color: #0a0a0a; width: 46px; height: 46px; }
+html.embed[data-theme='night'] #topctl #guideBtn { background-color: rgba(10, 14, 26, .82); color: #fff; }
+html.embed #ui #reset { background-color: var(--glass-strong); }
+html.embed #ibar button { background-color: rgba(10, 14, 22, .72); }
+html.embed #about summary { padding: 0 14px; }
+/* the ring of light around each button (::before is taken by the phone labels) */
+html.embed :is(.navbar button.nv, .navbar #opts, .navbar #tour, #guideBtn, #reset, .guide-back, .guide-skip)::after,
+html.embed :is(#floorPanel, #ibar) button::after {
+  content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(from var(--g-angle), var(--g-edge), transparent 5% 40%, var(--g-edge) 50%, transparent 60% 95%, var(--g-edge)), linear-gradient(rgba(var(--g-lit), .4), rgba(var(--g-lit), .4));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+}
+html.embed .navbar #tour { position: relative; border-radius: 999px; padding: 0 16px; transition: transform .4s cubic-bezier(.25, 1, .5, 1), --g-angle .4s; }
+@media (hover: hover) {
+  html.embed :is(.navbar button, #guideBtn, #reset, #floorPanel button, #ibar button, .guide-card button):not(:disabled):hover { transform: scale(.975); --g-angle: -125deg; }
+}
+html.embed :is(.navbar button, #guideBtn, #reset, #floorPanel button, #ibar button, .guide-card button):not(:disabled):active { transform: scale(.95) rotate3d(1, 0, 0, 22deg); }
+html.embed .navbar button.nv:disabled { background: none; box-shadow: none; }
+html.embed .navbar button.nv:disabled::after { display: none; }
+html.embed .navbar button.nv { width: 44px; }
+html.embed .dot { width: 24px; height: 24px; } /* WCAG 2.2 target size */
+html.embed :is(#floorPanel, #ibar) button { min-height: 40px; padding: 8px 14px; }
+html.embed #floorPanel .fpX { min-width: 40px; padding: 2px 8px; }
+html.embed #floorPanel .fpPrimary { background: #eef1f5; }
+@media (max-width: 480px) {
+  html.embed .navbar #opts, html.embed .navbar #tour { padding: 0; }
+  html.embed .navbar #opts::before { content: '\25D0'; } /* the sun already belongs to the day/night switch */
+}
+
+/* ---------- guide (after 21st.dev Product Tour) ---------- */
+html.guiding, html.guiding body { overflow: hidden; }
+.guide { position: fixed; inset: 0; z-index: 30; touch-action: none; font-family: 'Inter Variable', 'Inter', system-ui, sans-serif; }
+.guide[hidden] { display: none; }
+.guide-spot { position: absolute; border-radius: 16px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .9), 0 0 0 9999px rgba(17, 17, 20, .38); transition: left .35s cubic-bezier(.16, 1, .3, 1), top .35s cubic-bezier(.16, 1, .3, 1), width .35s cubic-bezier(.16, 1, .3, 1), height .35s cubic-bezier(.16, 1, .3, 1); }
+.guide-spot.none { box-shadow: 0 0 0 9999px rgba(17, 17, 20, .38); }
+.guide-card { position: absolute; width: min(320px, calc(100% - 24px)); padding: 16px; border-radius: 16px; background: #fff; color: #18181b; border: 1px solid #e4e4e7; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, .25); transition: left .35s cubic-bezier(.16, 1, .3, 1), top .35s cubic-bezier(.16, 1, .3, 1); }
+.guide-title { margin: 0 32px 6px 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.guide-body { margin: 0; font-size: 13px; line-height: 1.6; color: #5b5b63; }
+.guide-card button { font: inherit; font-size: 12.5px; font-weight: 500; border: 0; cursor: pointer; color: inherit; touch-action: manipulation; }
+.guide-card button:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; }
+.guide-x { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border-radius: 8px; background: none; font-size: 20px !important; font-weight: 300 !important; color: #71717a !important; }
+.guide-foot { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.guide-dots { display: flex; gap: 4px; margin-right: auto; }
+.guide-dots i { width: 5px; height: 5px; border-radius: 999px; background: #d4d4d8; transition: width .3s; }
+.guide-dots i.on { width: 14px; background: #18181b; }
+.guide-skip, .guide-back, .guide-next { min-height: 40px; padding: 0 13px; }
+html.embed .guide-card { --g-lit: 255, 255, 255; --g-edge: rgba(10, 10, 10, .35); }
+.guide-next { border-radius: 999px; background: #18181b; color: #fff !important; }
+@media (max-width: 380px) { .guide-dots { display: none; } .guide-skip { margin-right: auto; } }
+@media (prefers-reduced-motion: reduce) { .guide-spot, .guide-card, .guide-dots i, #daynight, #daynight i, html.embed button { transition-duration: .01s !important; } }

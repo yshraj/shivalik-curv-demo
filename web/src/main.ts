@@ -812,6 +812,7 @@ if (embedded) {
       if (!q.mobile) light.preload();
     },
     escape() {
+      if (tourUi.escape()) return true;
       if (!panel.hidden) { setPanel(false); return true; }
       if (interior?.inside) { interior.exit(); return true; }
       return !!story?.endTour();
